@@ -152,7 +152,7 @@ export function createGuardianHttpServer(opts: {
     return QRCode.toString(targetUrl, {
       type: 'svg',
       margin: 1,
-      color: { dark: '#2dd4bf', light: '#14161d' },
+      color: { dark: '#f5f5f7', light: '#111113' },
     });
   }
 

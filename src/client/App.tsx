@@ -26,7 +26,7 @@ function formatHms(totalSeconds: number): string {
 function formatCompact(totalSeconds: number | null): string {
   if (totalSeconds === null || totalSeconds === undefined) return '—';
   const s = Math.max(0, Math.floor(totalSeconds));
-  if (s === 0) return 'Now (0m)';
+  if (s === 0) return 'Now';
   const days = Math.floor(s / 86400);
   const hrs = Math.floor((s % 86400) / 3600);
   const mins = Math.floor((s % 3600) / 60);
@@ -46,19 +46,19 @@ function formatAgo(iso: string | null, nowMs: number): string {
   return `${Math.floor(m / 60)}h ${m % 60}m ago`;
 }
 
-function statusPillClass(st: AccountStatus): string {
-  if (st === 'Active') return 'pill pill-mint';
-  if (st === 'Near Limit') return 'pill pill-amber';
-  if (st === 'Exhausted') return 'pill pill-coral';
-  if (st === 'Available') return 'pill pill-mint';
-  return 'pill pill-neutral';
+function accountDotClass(st: AccountStatus, isStopped: boolean): string {
+  if (st === 'Active') return 'signal-dot dot-green';
+  if (isStopped || st === 'Exhausted') return 'signal-dot dot-red';
+  if (st === 'Near Limit') return 'signal-dot dot-amber';
+  if (st === 'Available') return 'signal-dot dot-green';
+  return 'signal-dot dot-muted';
 }
 
-function statePillClass(st: DashboardSnapshot['automationState']): string {
-  if (st === 'Active' || st === 'Checking' || st === 'Switching') return 'pill pill-mint';
-  if (st === 'Paused') return 'pill pill-amber';
-  if (st === 'Error') return 'pill pill-coral';
-  return 'pill pill-neutral';
+function systemDotClass(st: DashboardSnapshot['automationState'], parked: boolean): string {
+  if (parked || st === 'Error') return 'signal-dot dot-red';
+  if (st === 'Paused') return 'signal-dot dot-amber';
+  if (st === 'Off-Network') return 'signal-dot dot-muted';
+  return 'signal-dot dot-green';
 }
 
 export function App() {
@@ -90,7 +90,7 @@ export function App() {
     setToast({ msg, err });
     setTimeout(() => {
       setToast((c) => (c?.msg === msg ? null : c));
-    }, 4000);
+    }, 3600);
   };
 
   useEffect(() => {
@@ -102,7 +102,6 @@ export function App() {
     (async () => {
       const { accessKey } = absorbUrlPairingParams();
 
-      // If hosted on free static GitHub Pages, discover live dorm tunnel & cached stats via encrypted beacon!
       let beaconCache: {
         tunnelUrl: string | null;
         updatedAt: string;
@@ -138,7 +137,6 @@ export function App() {
         setNeedsLogin(false);
       } catch (err: any) {
         if (beaconCache?.snapshot) {
-          // Dorm PC is offline/restarting, but GitHub Pages decrypts & renders the last synced stats!
           setSnapshot(beaconCache.snapshot);
           setIsCachedCloudOffline(true);
           setCachedTimestamp(beaconCache.updatedAt);
@@ -152,7 +150,6 @@ export function App() {
     })();
   }, []);
 
-  // Connect live SSE stream (works both locally and cross-origin from GitHub Pages!)
   useEffect(() => {
     if (!authReady || needsLogin || isCachedCloudOffline) return;
     const base = getApiBase();
@@ -170,7 +167,6 @@ export function App() {
     };
 
     es.onerror = () => {
-      // On GitHub Pages, if the dorm PC rebooted and got a new tunnel URL, re-discover via encrypted beacon!
       if (isStaticCloudHost()) {
         void resolveCloudBeacon().then((b) => {
           if (b?.snapshot && !b.tunnelUrl) {
@@ -201,20 +197,18 @@ export function App() {
 
   if (!authReady) {
     return (
-      <div className="modal-mask" style={{ background: 'var(--bg-canvas)' }}>
-        <div style={{ color: 'var(--text-sub)', fontSize: '0.88rem' }}>
-          Connecting to IUT PPPoE Guardian...
-        </div>
+      <div className="sheet-backdrop" style={{ background: '#000' }}>
+        <span style={{ color: 'var(--label-secondary)', fontSize: '0.84rem' }}>Loading…</span>
       </div>
     );
   }
 
   if (needsLogin) {
     return (
-      <div className="modal-mask" style={{ background: 'var(--bg-canvas)' }}>
+      <div className="sheet-backdrop" style={{ background: '#000' }}>
         <form
-          className="bento-card glow-mint"
-          style={{ width: '100%', maxWidth: 420 }}
+          className="surface-card"
+          style={{ width: '100%', maxWidth: 400 }}
           onSubmit={async (e) => {
             e.preventDefault();
             setLoginError(null);
@@ -240,42 +234,34 @@ export function App() {
             }
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-            <div className="brand-mark">
-              <ShieldSvg />
+          <div style={{ marginBottom: 18 }}>
+            <div style={{ fontWeight: 600, fontSize: '1.15rem', letterSpacing: '-0.02em' }}>
+              IUT Guardian
             </div>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>IUT PPPoE Guardian</div>
-              <div style={{ fontSize: '0.76rem', color: 'var(--text-sub)' }}>
-                {isStaticCloudHost()
-                  ? 'GitHub Cloud Console — Pair via Dorm QR'
-                  : 'Remote Access Authentication'}
-              </div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--label-secondary)', marginTop: 4 }}>
+              {isStaticCloudHost()
+                ? 'Scan the QR code from your dorm console once to pair this device, or enter your Access Key.'
+                : 'Enter your Remote Access Key to unlock.'}
             </div>
           </div>
-          <p style={{ fontSize: '0.81rem', color: 'var(--text-sub)', marginTop: 0 }}>
-            {isStaticCloudHost()
-              ? 'Scan the Cloud QR code from your dorm dashboard once to pair this browser permanently, or enter your Access Key.'
-              : 'Enter your Remote Access Key or scan the pairing QR code from the host dashboard.'}
-          </p>
-          <div className="field" style={{ marginBottom: 14 }}>
-            <label>Remote Access Key</label>
+          <div className="apple-field" style={{ marginBottom: 16 }}>
+            <label>Access Key</label>
             <input
               type="password"
-              className="field-input"
+              className="apple-input"
               value={loginKey}
               onChange={(e) => setLoginKey(e.target.value)}
-              placeholder="Paste access key..."
+              placeholder="••••••••••••"
               autoFocus
             />
           </div>
           {loginError && (
-            <div style={{ color: 'var(--coral)', fontSize: '0.78rem', marginBottom: 12 }}>
+            <div style={{ color: 'var(--red)', fontSize: '0.78rem', marginBottom: 12 }}>
               {loginError}
             </div>
           )}
-          <button type="submit" className="btn btn-solid-mint" style={{ width: '100%' }}>
-            Unlock Dashboard
+          <button type="submit" className="ctrl-btn primary" style={{ width: '100%', padding: '9px 16px' }}>
+            Continue
           </button>
         </form>
       </div>
@@ -357,9 +343,9 @@ export function App() {
       const ok = window.confirm(
         `"${acc.username}" has already reached ${(acc.effectiveUsedSeconds / 3600).toFixed(
           1
-        )}h (>= ${stopAtHours}h cap).\n\nSwitch AND Pin "${
+        )}h (>= ${stopAtHours}h cap).\n\nSwitch and Pin "${
           acc.username
-        }" so automation doesn't immediately stop/rotate away?`
+        }" so automation doesn't immediately stop or rotate away?`
       );
       if (!ok) return;
       pin = true;
@@ -368,1035 +354,924 @@ export function App() {
   };
 
   return (
-    <div className="dashboard-wrap">
-      {toast && <div className={`toast-pill ${toast.err ? 'err' : ''}`}>{toast.msg}</div>}
+    <>
+      {toast && <div className={`apple-toast ${toast.err ? 'err' : ''}`}>{toast.msg}</div>}
 
-      {/* TOP COMMAND HEADER */}
-      <header className="top-header">
-        <div className="brand-cluster">
-          <div className="brand-mark">
-            <ShieldSvg />
-          </div>
-          <div>
-            <h1 className="brand-heading">
-              IUT PPPoE Guardian
-              <span className={statePillClass(snapshot.automationState)}>
-                <span className="pill-dot" />
-                {snapshot.isQuotaParked ? `Stopped at ${stopAtHours}h` : snapshot.automationState}
+      {/* SLIM EDGE-TO-EDGE APPLE NAVIGATION BAR */}
+      <header className="apple-nav">
+        <div className="apple-nav-inner">
+          <div className="nav-brand">
+            <h1 className="nav-title">IUT Guardian</h1>
+            <div className="nav-status-line">
+              <span className={systemDotClass(snapshot.automationState, snapshot.isQuotaParked)} />
+              <span>
+                {snapshot.isQuotaParked ? `Stopped · ${stopAtHours}h` : snapshot.automationState}
               </span>
-              <span className="pill pill-neutral">{stopAtHours}h Stop Cap</span>
-            </h1>
-            <div className="brand-meta">
+              <span style={{ color: 'var(--label-tertiary)' }}>·</span>
               <span>
                 {snapshot.router.reachable
-                  ? `${snapshot.router.routerName || 'Tenda Router'} · ${
+                  ? `${snapshot.router.routerName || 'Router'} (${
                       snapshot.router.onlineDevices ?? 0
-                    } devices online`
-                  : 'Router Unreachable'}
-              </span>
-              {snapshot.router.wanIp && (
-                <>
-                  <span>·</span>
-                  <span>WAN {snapshot.router.wanIp}</span>
-                </>
-              )}
-              <span>·</span>
-              <span>
-                Cycle: {snapshot.accounts[0]?.cycleStartLabel || `Day ${snapshot.settings.billingCycleResetDay}`}
+                    })`
+                  : 'Offline'}
               </span>
               {snapshot.currentOperation && (
                 <>
-                  <span>·</span>
-                  <span style={{ color: 'var(--mint)', fontWeight: 600 }}>
-                    {snapshot.currentOperation}...
-                  </span>
+                  <span style={{ color: 'var(--label-tertiary)' }}>·</span>
+                  <span style={{ color: 'var(--label-primary)' }}>{snapshot.currentOperation}</span>
                 </>
               )}
             </div>
           </div>
-        </div>
 
-        <div className="header-actions">
-          <div className="seg-control">
-            <button
-              className={`seg-btn ${snapshot.mode === 'live' ? 'active-live' : ''}`}
-              disabled={busy !== null || isCachedCloudOffline}
-              onClick={() =>
-                snapshot.mode !== 'live' && runAction('mode', () => api.setMode('live'))
-              }
-            >
-              Live Network
-            </button>
-            <button
-              className={`seg-btn ${snapshot.mode === 'simulation' ? 'active-sim' : ''}`}
-              disabled={busy !== null || isCachedCloudOffline}
-              onClick={() =>
-                snapshot.mode !== 'simulation' &&
-                runAction('mode', () => api.setMode('simulation'))
-              }
-            >
-              Simulation
-            </button>
-          </div>
-
-          <button
-            className="btn"
-            disabled={busy !== null || isCachedCloudOffline}
-            onClick={() => runAction('sync', () => api.syncNow())}
-          >
-            {busy === 'sync' ? 'Syncing...' : 'Sync Now'}
-          </button>
-
-          {isPaused ? (
-            <button
-              className="btn btn-mint"
-              disabled={busy !== null || isCachedCloudOffline}
-              onClick={() => runAction('resume', () => api.resume())}
-            >
-              ▶ Resume{pauseRemSec !== null ? ` (${formatCompact(pauseRemSec)})` : ''}
-            </button>
-          ) : (
-            <div className="dropdown-anchor">
+          <div className="nav-controls">
+            <div className="segmented">
               <button
-                className="btn btn-amber"
-                disabled={isCachedCloudOffline}
-                onClick={() => setPauseMenuOpen((v) => !v)}
+                className={snapshot.mode === 'live' ? 'is-selected' : ''}
+                disabled={busy !== null || isCachedCloudOffline}
+                onClick={() =>
+                  snapshot.mode !== 'live' && runAction('mode', () => api.setMode('live'))
+                }
               >
-                ❚❚ Pause
+                Live
               </button>
-              {pauseMenuOpen && (
-                <div className="dropdown-box">
-                  {[
-                    { label: '30 Mins (Quiz / Call)', mins: 30 },
-                    { label: '1 Hour (Match / Meeting)', mins: 60 },
-                    { label: '2 Hours (Online Exam)', mins: 120 },
-                    { label: '4 Hours (Long Session)', mins: 240 },
-                  ].map((o) => (
+              <button
+                className={snapshot.mode === 'simulation' ? 'is-selected' : ''}
+                disabled={busy !== null || isCachedCloudOffline}
+                onClick={() =>
+                  snapshot.mode !== 'simulation' &&
+                  runAction('mode', () => api.setMode('simulation'))
+                }
+              >
+                Sandbox
+              </button>
+            </div>
+
+            <button
+              className="ctrl-btn"
+              disabled={busy !== null || isCachedCloudOffline}
+              onClick={() => runAction('sync', () => api.syncNow())}
+            >
+              {busy === 'sync' ? 'Syncing…' : 'Sync'}
+            </button>
+
+            {isPaused ? (
+              <button
+                className="ctrl-btn primary"
+                disabled={busy !== null || isCachedCloudOffline}
+                onClick={() => runAction('resume', () => api.resume())}
+              >
+                Resume{pauseRemSec !== null ? ` · ${formatCompact(pauseRemSec)}` : ''}
+              </button>
+            ) : (
+              <div className="popover-wrap">
+                <button
+                  className="ctrl-btn"
+                  disabled={isCachedCloudOffline}
+                  onClick={() => setPauseMenuOpen((v) => !v)}
+                >
+                  Pause
+                </button>
+                {pauseMenuOpen && (
+                  <div className="popover-menu">
+                    {[
+                      { label: 'Hold 30 minutes', mins: 30 },
+                      { label: 'Hold 1 hour', mins: 60 },
+                      { label: 'Hold 2 hours', mins: 120 },
+                      { label: 'Hold 4 hours', mins: 240 },
+                    ].map((o) => (
+                      <button
+                        key={o.mins}
+                        className="popover-item"
+                        onClick={() => {
+                          setPauseMenuOpen(false);
+                          void runAction('pause', () => api.pause(o.mins, o.label));
+                        }}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                    <div style={{ display: 'flex', gap: 6, padding: '6px 8px' }}>
+                      <input
+                        type="number"
+                        min={5}
+                        max={2880}
+                        className="apple-input"
+                        style={{ padding: '5px 9px', fontSize: '0.77rem' }}
+                        value={customPauseMins}
+                        onChange={(e) => setCustomPauseMins(e.target.value)}
+                      />
+                      <button
+                        className="ctrl-btn"
+                        onClick={() => {
+                          const m = parseInt(customPauseMins, 10);
+                          if (m > 0) {
+                            setPauseMenuOpen(false);
+                            void runAction('pause', () => api.pause(m, `Held for ${m}m`));
+                          }
+                        }}
+                      >
+                        Set
+                      </button>
+                    </div>
                     <button
-                      key={o.mins}
-                      className="dropdown-opt"
+                      className="popover-item"
+                      style={{ color: 'var(--amber)' }}
                       onClick={() => {
                         setPauseMenuOpen(false);
-                        void runAction('pause', () => api.pause(o.mins, o.label));
+                        void runAction('pause', () => api.pause(null, 'Paused indefinitely'));
                       }}
                     >
-                      {o.label}
-                    </button>
-                  ))}
-                  <div style={{ display: 'flex', gap: 6, padding: '6px 8px' }}>
-                    <input
-                      type="number"
-                      min={5}
-                      max={2880}
-                      className="field-input"
-                      style={{ padding: '5px 8px', fontSize: '0.76rem' }}
-                      value={customPauseMins}
-                      onChange={(e) => setCustomPauseMins(e.target.value)}
-                    />
-                    <button
-                      className="btn btn-sm"
-                      onClick={() => {
-                        const m = parseInt(customPauseMins, 10);
-                        if (m > 0) {
-                          setPauseMenuOpen(false);
-                          void runAction('pause', () => api.pause(m, `Paused for ${m}m`));
-                        }
-                      }}
-                    >
-                      Set
+                      Pause indefinitely
                     </button>
                   </div>
-                  <button
-                    className="dropdown-opt"
-                    style={{ color: '#fbbf24' }}
-                    onClick={() => {
-                      setPauseMenuOpen(false);
-                      void runAction('pause', () => api.pause(null, 'Paused indefinitely'));
-                    }}
-                  >
-                    Pause Indefinitely
-                  </button>
-                </div>
+                )}
+              </div>
+            )}
+
+            <button className="ctrl-btn" onClick={() => setRemoteOpen(true)}>
+              {(snapshot.tunnel.publicUrl || snapshot.settings.telegramPaired) && (
+                <span className="signal-dot dot-green" style={{ width: 6, height: 6 }} />
               )}
-            </div>
-          )}
+              Cloud & Bot
+            </button>
 
-          <button className="btn btn-mint" onClick={() => setRemoteOpen(true)}>
-            Cloud & Telegram
-            {(snapshot.tunnel.publicUrl || snapshot.settings.telegramPaired) && ' ●'}
-          </button>
-
-          <button className="btn" onClick={() => setSettingsOpen(true)}>
-            Settings
-          </button>
+            <button className="ctrl-btn" onClick={() => setSettingsOpen(true)}>
+              Settings
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* BANNERS */}
-      <div className="banners-list">
+      <main className="page-shell">
+        {/* CALM CONTEXTUAL NOTICES (ONLY WHEN PRESENT) */}
         {isCachedCloudOffline && (
-          <div className="banner-item warn">
+          <div className="notice-bar">
             <div>
-              <strong>GitHub Cloud Snapshot Mode</strong> — Dorm PC is currently offline or
-              restarting. Displaying last encrypted sync from{' '}
-              {cachedTimestamp ? new Date(cachedTimestamp).toLocaleString() : 'earlier'}. Live
-              controls reconnect automatically when your dorm PC is online.
+              <strong>Cloud Snapshot</strong> — Dorm host is offline. Showing last encrypted sync
+              from {cachedTimestamp ? new Date(cachedTimestamp).toLocaleTimeString() : 'earlier'}.
             </div>
             <button
-              className="btn btn-sm btn-mint"
+              className="ctrl-btn"
               onClick={async () => {
                 await resolveCloudBeacon();
                 window.location.reload();
               }}
             >
-              Retry Live Connection
+              Reconnect
             </button>
           </div>
         )}
 
         {isPaused && (
-          <div className="banner-item warn">
+          <div className="notice-bar">
             <div>
-              <strong>Automation Paused</strong>{' '}
+              <strong>Automatic switching paused</strong>
               {pauseRemSec !== null
-                ? `— Auto-resumes in ${formatCompact(pauseRemSec)}`
-                : '(Indefinite)'}{' '}
-              · {snapshot.pauseReason || 'Internet will not switch mid-session.'}
+                ? ` · Resumes in ${formatCompact(pauseRemSec)}`
+                : ' · Manual hold active'}
             </div>
             <button
-              className="btn btn-sm btn-mint"
+              className="ctrl-btn"
               onClick={() => runAction('resume', () => api.resume())}
             >
-              Resume Now
+              Resume now
             </button>
           </div>
         )}
 
         {snapshot.alerts.map((al) => (
-          <div key={al.id} className={`banner-item ${al.severity}`}>
-            <div>
-              <strong>{al.title}</strong> — {al.message}
+          <div key={al.id} className="notice-bar">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span
+                className={`signal-dot ${
+                  al.severity === 'critical' ? 'dot-red' : 'dot-amber'
+                }`}
+              />
+              <div>
+                <strong>{al.title}</strong> — {al.message}
+              </div>
             </div>
             {al.id === 'external-hold' && (
-              <div style={{ display: 'flex', gap: 6 }}>
+              <div style={{ display: 'flex', gap: 8 }}>
                 {snapshot.externalHoldUsername && (
                   <button
-                    className="btn btn-sm"
+                    className="ctrl-btn"
                     onClick={() =>
                       runAction('pin-ext', () => api.pinAccount(snapshot.externalHoldUsername))
                     }
                   >
-                    Keep Pinned
+                    Pin
                   </button>
                 )}
                 <button
-                  className="btn btn-sm btn-mint"
+                  className="ctrl-btn primary"
                   onClick={() => runAction('clr-hold', () => api.clearExternalHold())}
                 >
-                  Resume Auto
+                  Resume auto
                 </button>
               </div>
             )}
           </div>
         ))}
-      </div>
 
-      {/* SIMULATION SANDBOX STRIP */}
-      {snapshot.mode === 'simulation' && snapshot.simulation && (
-        <section className="sim-bento">
+        {/* COMPACT SINGLE-ROW SANDBOX BAR (ZERO CLUTTER WHEN IN SANDBOX MODE) */}
+        {snapshot.mode === 'simulation' && snapshot.simulation && (
+          <div className="sandbox-bar">
+            <div className="sandbox-left">
+              <span style={{ fontWeight: 600, marginRight: 4 }}>Sandbox</span>
+              <button
+                className="ctrl-btn"
+                onClick={() =>
+                  runAction('ff1', () =>
+                    api.runSimulation({ type: 'fast_forward', seconds: 3600 })
+                  )
+                }
+              >
+                +1h
+              </button>
+              <button
+                className="ctrl-btn"
+                onClick={() =>
+                  runAction('ff10', () =>
+                    api.runSimulation({ type: 'fast_forward', seconds: 36000 })
+                  )
+                }
+              >
+                +10h
+              </button>
+              {activeAccount && (
+                <>
+                  <button
+                    className="ctrl-btn"
+                    onClick={() =>
+                      runAction('near', () =>
+                        api.runSimulation({
+                          type: 'set_hours',
+                          username: activeAccount.username,
+                          hours: Math.max(0.5, stopAtHours - 0.2),
+                        })
+                      )
+                    }
+                  >
+                    {(stopAtHours - 0.2).toFixed(1)}h
+                  </button>
+                  <button
+                    className="ctrl-btn"
+                    onClick={() =>
+                      runAction('hit', () =>
+                        api.runSimulation({
+                          type: 'set_hours',
+                          username: activeAccount.username,
+                          hours: stopAtHours + 0.1,
+                        })
+                      )
+                    }
+                  >
+                    Hit {stopAtHours}h
+                  </button>
+                </>
+              )}
+              <button
+                className="ctrl-btn"
+                onClick={() =>
+                  runAction('qrst', () => api.runSimulation({ type: 'quota_reset' }))
+                }
+              >
+                25th Reset
+              </button>
+              <button
+                className="ctrl-btn"
+                onClick={() =>
+                  runAction('net', () =>
+                    api.runSimulation({
+                      type: 'toggle_network',
+                      reachable: !snapshot.simulation!.networkReachable,
+                    })
+                  )
+                }
+              >
+                {snapshot.simulation.networkReachable ? 'Go Offline' : 'Go Online'}
+              </button>
+
+              <select
+                className="sandbox-select"
+                value=""
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val) return;
+                  const [kind, user] = val.split(':');
+                  if (kind === 'ext') {
+                    void runAction('ext', () =>
+                      api.runSimulation({ type: 'external_change', username: user })
+                    );
+                  } else if (kind === 'fail') {
+                    void runAction('fail', () =>
+                      api.runSimulation({ type: 'toggle_fail_account', username: user })
+                    );
+                  }
+                }}
+              >
+                <option value="">Faults & Conflicts…</option>
+                {snapshot.accounts
+                  .filter((a) => !a.isActiveOnRouter)
+                  .map((a) => (
+                    <option key={`ext-${a.id}`} value={`ext:${a.username}`}>
+                      Roommate switch → {a.username}
+                    </option>
+                  ))}
+                {snapshot.accounts.map((a) => {
+                  const failing = snapshot.simulation!.failAccountUsernames.includes(
+                    a.username.toLowerCase()
+                  );
+                  return (
+                    <option key={`fail-${a.id}`} value={`fail:${a.username}`}>
+                      {failing ? `Restore auth: ${a.username}` : `Simulate auth fail: ${a.username}`}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            <button
+              className="ctrl-btn ghost"
+              onClick={() =>
+                runAction('sim-rst', () => api.runSimulation({ type: 'reset_demo' }))
+              }
+            >
+              Reset
+            </button>
+          </div>
+        )}
+
+        {/* HERO 3-CARD BENTO GRID: STAT CARD + CONCENTRIC RINGS + CALENDAR */}
+        <section className="hero-grid-3">
+          {/* 1. ACTIVE STAT CARD */}
+          <div className="surface-card">
+            <div>
+              <div className="hero-account-row">
+                <div>
+                  <div className="eyebrow">Active Connection</div>
+                  <div className="hero-username">
+                    <span>
+                      {snapshot.isQuotaParked
+                        ? `Parked at ${stopAtHours}h`
+                        : snapshot.router.pppoeUsername || 'Disconnected'}
+                    </span>
+                    {activeAccount?.isPinned && <span className="subtle-tag">Pinned</span>}
+                    {activeAccount && activeLiveSecs >= stopAtSeconds && (
+                      <span className="subtle-tag" style={{ color: 'var(--red)' }}>
+                        Cap Reached
+                      </span>
+                    )}
+                  </div>
+                  <div className="hero-submeta">
+                    {activeAccount?.fullName || ''}
+                    {activeAccount?.studentId ? ` · ${activeAccount.studentId}` : ''}
+                    {snapshot.router.wanIp ? ` · ${snapshot.router.wanIp}` : ''}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  {activeAccount && (
+                    <button
+                      className="ctrl-btn"
+                      disabled={busy !== null || isCachedCloudOffline}
+                      onClick={() =>
+                        runAction('pin-hero', () =>
+                          api.pinAccount(activeAccount.isPinned ? null : activeAccount.username)
+                        )
+                      }
+                    >
+                      {activeAccount.isPinned ? 'Unpin' : 'Pin'}
+                    </button>
+                  )}
+                  <DonutGauge pct={activeStopPct} />
+                </div>
+              </div>
+
+              {activeAccount ? (
+                <>
+                  <div className="hero-figure-row">
+                    <div>
+                      <div className="display-numeral">{formatHms(activeLiveSecs)}</div>
+                      <div className="figure-caption">
+                        Settled {formatHms(activeAccount.settledSeconds)} · Open session{' '}
+                        {formatHms(activeLiveInFlight)}
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontSize: '1.35rem', fontWeight: 600, letterSpacing: '-0.025em' }}>
+                        {activeSafeRemHours.toFixed(2)}h left
+                      </div>
+                      <div style={{ fontSize: '0.76rem', color: 'var(--label-secondary)' }}>
+                        {stopAtHours}h auto-stop · {hardLimitHours}h free limit
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="meter-wrap">
+                    <div className="meter-track">
+                      <div
+                        className={`meter-settled ${
+                          activeLiveSecs >= stopAtSeconds
+                            ? 'meter-red'
+                            : activeAccount.status === 'Near Limit'
+                            ? 'meter-amber'
+                            : ''
+                        }`}
+                        style={{ width: `${settledWidthPct}%` }}
+                      />
+                      <div
+                        className="meter-live"
+                        style={{ width: `${inFlightWidthPct}%` }}
+                      />
+                    </div>
+                    <div
+                      className="meter-tick"
+                      style={{ left: `${stopPinPct}%` }}
+                      title={`${stopAtHours}h auto-stop threshold`}
+                    />
+                    <div className="meter-scale">
+                      <span>0h</span>
+                      <span>{stopAtHours}h stop</span>
+                      <span>{hardLimitHours}h</span>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div style={{ padding: '32px 0', color: 'var(--label-secondary)', fontSize: '0.86rem' }}>
+                  {snapshot.isQuotaParked
+                    ? `All eligible accounts reached ${stopAtHours}h. PPPoE dial-up is parked so zero accounts incur extra charges.`
+                    : 'No managed student account is active on the router.'}
+                </div>
+              )}
+            </div>
+
+            <div className="hairline-specs-3">
+              <div>
+                <div className="spec-k">Continuous Switch</div>
+                <div className="spec-v">{formatCompact(liveContinuousSwitchSec)}</div>
+                <div className="spec-s">
+                  {snapshot.projection.continuousThresholdEta
+                    ? new Date(snapshot.projection.continuousThresholdEta).toLocaleString([], {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '24/7 burn'}
+                </div>
+              </div>
+
+              <div>
+                <div className="spec-k">Historical Projection</div>
+                <div className="spec-v">
+                  {formatCompact(snapshot.projection.historicalSecondsToThreshold)}
+                </div>
+                <div className="spec-s">
+                  {snapshot.projection.historicalHoursPerDay.toFixed(1)}h / day avg
+                </div>
+              </div>
+
+              <div>
+                <div className="spec-k">Total Safe Pool</div>
+                <div className="spec-v">{totalPoolSafeHours.toFixed(1)} hrs</div>
+                <div className="spec-s">{(totalPoolSafeHours / 24).toFixed(1)} days runway</div>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. CONCENTRIC QUOTA RINGS + BORDERLESS ROUTER TELEMETRY */}
+          <div className="surface-card">
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="eyebrow">Quota Rings & Router</span>
+                <span style={{ fontSize: '0.75rem', color: 'var(--label-secondary)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span
+                    className={`signal-dot ${
+                      snapshot.networkHealth === 'online' ? 'dot-green' : 'dot-amber'
+                    }`}
+                  />
+                  {snapshot.networkHealth === 'online'
+                    ? 'Online'
+                    : snapshot.networkHealth === 'portal_unreachable'
+                    ? 'Portal Offline'
+                    : 'Off-Network'}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 16,
+                  margin: '18px 0 4px',
+                }}
+              >
+                {(() => {
+                  const radarAccounts = [...snapshot.accounts]
+                    .sort((a, b) => {
+                      if (a.isActiveOnRouter !== b.isActiveOnRouter)
+                        return a.isActiveOnRouter ? -1 : 1;
+                      return b.effectiveUsedSeconds - a.effectiveUsedSeconds;
+                    })
+                    .slice(0, 4);
+                  const colors = ['#30d158', '#64d2ff', '#f5f5f7', '#86868b'];
+                  return (
+                    <>
+                      <ConcentricRings accounts={radarAccounts} stopAtSeconds={stopAtSeconds} />
+                      <div
+                        style={{
+                          flex: 1,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                          fontSize: '0.78rem',
+                        }}
+                      >
+                        {radarAccounts.map((a, idx) => {
+                          const pct = Math.min(
+                            100,
+                            Math.round((a.effectiveUsedSeconds / Math.max(1, stopAtSeconds)) * 100)
+                          );
+                          return (
+                            <div
+                              key={a.id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                              }}
+                            >
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                                <span
+                                  style={{
+                                    width: 7,
+                                    height: 7,
+                                    borderRadius: '50%',
+                                    background:
+                                      a.effectiveUsedSeconds >= stopAtSeconds
+                                        ? 'var(--red)'
+                                        : colors[idx % 4],
+                                  }}
+                                />
+                                <span
+                                  style={{
+                                    color: a.isActiveOnRouter
+                                      ? 'var(--label-primary)'
+                                      : 'var(--label-secondary)',
+                                  }}
+                                >
+                                  {a.username}
+                                </span>
+                              </span>
+                              <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                                {pct}%
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            </div>
+
+            <div className="clean-kv-list">
+              <div className="clean-kv-row">
+                <span>PPPoE State</span>
+                <span>
+                  {snapshot.router.connectState === 'connected' ? 'Connected' : snapshot.router.connectState}
+                </span>
+              </div>
+              <div className="clean-kv-row">
+                <span>Session Uptime</span>
+                <span>
+                  {snapshot.router.connectState === 'connected'
+                    ? formatHms(snapshot.router.wanConnectTimeSeconds + driftSec)
+                    : '—'}
+                </span>
+              </div>
+              <div className="clean-kv-row">
+                <span>Next Check</span>
+                <span>
+                  {snapshot.networkHealth === 'off_network'
+                    ? 'Probing'
+                    : nextCheckRemSec !== null
+                    ? formatCompact(nextCheckRemSec)
+                    : 'Scheduled'}
+                </span>
+              </div>
+              <div className="clean-kv-row">
+                <span>Last Portal Sync</span>
+                <span>{formatAgo(snapshot.lastPortalSyncAt, tickMs)}</span>
+              </div>
+              <div className="clean-kv-row">
+                <span>Telegram</span>
+                <span>
+                  {snapshot.settings.telegramBotUsername
+                    ? `@${snapshot.settings.telegramBotUsername} · ${
+                        1 + (snapshot.settings.telegramGroupChats?.length || 0)
+                      }`
+                    : 'Unpaired'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* 3. BILLING CYCLE CALENDAR WIDGET */}
+          <CycleCalendarCard
+            resetDay={snapshot.settings.billingCycleResetDay}
+            secondsUntilReset={Math.max(0, snapshot.projection.secondsUntilCycleReset - driftSec)}
+            safeThroughReset={snapshot.projection.safeThroughCycleReset}
+            nowMs={virtualNowMs}
+          />
+        </section>
+
+        {/* STUDENT ACCOUNTS SECTION */}
+        <div className="section-head">
+          <h2>
+            Accounts
+            <span className="section-head-sub">
+              {snapshot.accounts.length} configured · {stopAtHours}h cap
+            </span>
+          </h2>
+          <button
+            className="ctrl-btn primary"
+            disabled={isCachedCloudOffline}
+            onClick={() => setAccountModal({ mode: 'add' })}
+          >
+            + Add Account
+          </button>
+        </div>
+
+        <section className="accounts-grid">
+          {snapshot.accounts.map((acc) => {
+            const isFlowingAcc = acc.isActiveOnRouter && isRouterFlowing;
+            const liveSecs = isFlowingAcc
+              ? acc.effectiveUsedSeconds + driftSec * burnFactor
+              : acc.effectiveUsedSeconds;
+            const liveInFlight = isFlowingAcc
+              ? acc.inFlightSeconds + driftSec * burnFactor
+              : acc.inFlightSeconds;
+            const remStopHrs = Math.max(0, (stopAtSeconds - liveSecs) / 3600);
+            const remHardHrs = Math.max(0, (hardLimitSeconds - liveSecs) / 3600);
+
+            const sPct = Math.min(100, (acc.settledSeconds / Math.max(1, hardLimitSeconds)) * 100);
+            const iPct = Math.min(100 - sPct, (liveInFlight / Math.max(1, hardLimitSeconds)) * 100);
+            const isStopped = liveSecs >= stopAtSeconds;
+
+            return (
+              <div
+                key={acc.id}
+                className={`surface-card ${acc.isActiveOnRouter ? 'is-active-card' : ''}`}
+                style={{ padding: 22 }}
+              >
+                <div>
+                  <div className="acc-top">
+                    <div>
+                      <div className="acc-name">
+                        <span>{acc.username}</span>
+                        {acc.isPinned && <span className="subtle-tag">Pinned</span>}
+                      </div>
+                      <div className="acc-person">
+                        {acc.fullName || 'Pending sync'}
+                        {acc.studentId ? ` · ${acc.studentId}` : ''}
+                      </div>
+                    </div>
+
+                    <span className="acc-status-text">
+                      <span className={accountDotClass(acc.status, isStopped)} />
+                      {isStopped && !acc.isActiveOnRouter ? `Stopped` : acc.status}
+                    </span>
+                  </div>
+
+                  <div className="acc-number-bar">
+                    <div className="acc-big-hrs">
+                      {(liveSecs / 3600).toFixed(2)}
+                      <small>/ {stopAtHours}h</small>
+                    </div>
+                    <div
+                      className="acc-rem-hrs"
+                      style={{ color: isStopped ? 'var(--red)' : undefined }}
+                    >
+                      {remStopHrs.toFixed(1)}h left
+                    </div>
+                  </div>
+
+                  <div className="meter-wrap" style={{ margin: '0 0 6px' }}>
+                    <div className="meter-track" style={{ height: 5 }}>
+                      <div
+                        className={`meter-settled ${
+                          isStopped
+                            ? 'meter-red'
+                            : acc.status === 'Near Limit'
+                            ? 'meter-amber'
+                            : ''
+                        }`}
+                        style={{ width: `${sPct}%` }}
+                      />
+                      <div className="meter-live" style={{ width: `${iPct}%` }} />
+                    </div>
+                    <div className="meter-tick" style={{ left: `${stopPinPct}%`, height: 11 }} />
+                  </div>
+
+                  <div className="acc-specs-2x2">
+                    <div>
+                      <div className="acc-spec-label">Settled / Open</div>
+                      <div className="acc-spec-val">
+                        {(acc.settledSeconds / 3600).toFixed(1)}h + {(liveInFlight / 3600).toFixed(2)}h
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="acc-spec-label">
+                        {acc.extraSeconds > 0 ? 'Overage Bill' : `${hardLimitHours}h Margin`}
+                      </div>
+                      <div
+                        className="acc-spec-val"
+                        style={{ color: acc.extraSeconds > 0 ? 'var(--red)' : undefined }}
+                      >
+                        {acc.extraSeconds > 0
+                          ? `${acc.estimatedBillTaka.toFixed(2)} Taka`
+                          : `${remHardHrs.toFixed(1)}h to bill`}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="acc-spec-label">Session / Rate</div>
+                      <div className="acc-spec-val">
+                        {acc.openSessions[0]?.location ||
+                          (acc.historicalHoursPerDay !== null
+                            ? `${acc.historicalHoursPerDay.toFixed(1)}h / day`
+                            : `Priority #${acc.priority}`)}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="acc-spec-label">Last Synced</div>
+                      <div className="acc-spec-val">
+                        {acc.lastSyncError ? 'Auth warning' : formatAgo(acc.lastSyncedAt, tickMs)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="acc-bar-bottom">
+                  <label
+                    className="ios-switch"
+                    onClick={() =>
+                      !isCachedCloudOffline &&
+                      runAction(`el-${acc.id}`, () =>
+                        api.updateAccount(acc.id, { eligible: !acc.eligible })
+                      )
+                    }
+                  >
+                    <div className={`ios-switch-track ${acc.eligible ? 'on' : ''}`}>
+                      <div className="ios-switch-thumb" />
+                    </div>
+                    <span>Auto</span>
+                  </label>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    {!acc.isActiveOnRouter ? (
+                      <button
+                        className="ctrl-btn"
+                        disabled={busy !== null || isCachedCloudOffline}
+                        onClick={() => handleManualSwitch(acc)}
+                      >
+                        Switch
+                      </button>
+                    ) : (
+                      <button
+                        className="ctrl-btn"
+                        disabled={busy !== null || isCachedCloudOffline}
+                        onClick={() =>
+                          runAction('pin-c', () =>
+                            api.pinAccount(acc.isPinned ? null : acc.username)
+                          )
+                        }
+                      >
+                        {acc.isPinned ? 'Unpin' : 'Pin'}
+                      </button>
+                    )}
+
+                    <button
+                      className="ctrl-btn ghost"
+                      disabled={isCachedCloudOffline}
+                      onClick={() => setAccountModal({ mode: 'edit', acc })}
+                    >
+                      Edit
+                    </button>
+
+                    <button
+                      className="ctrl-btn ghost ghost-danger"
+                      disabled={isCachedCloudOffline}
+                      onClick={() => {
+                        if (window.confirm(`Remove student account "${acc.username}"?`)) {
+                          void runAction(`del-${acc.id}`, () => api.deleteAccount(acc.id));
+                        }
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+
+        {/* HAIRLINE ACTIVITY & AUDIT LOG */}
+        <section className="surface-card">
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               flexWrap: 'wrap',
-              gap: 10,
+              gap: 12,
             }}
           >
-            <div>
-              <div className="card-label" style={{ color: 'var(--violet)' }}>
-                Off-Network Simulation Sandbox ({stopAtHours}h Cap)
-              </div>
-              <div style={{ fontSize: '0.79rem', color: 'var(--text-sub)' }}>
-                Test {stopAtHours}h auto-switching, failover, external router conflicts, 25th quota
-                resets, and offline handling safely.
-              </div>
-            </div>
-            <button
-              className="btn btn-sm"
-              onClick={() =>
-                runAction('sim-rst', () => api.runSimulation({ type: 'reset_demo' }))
-              }
-            >
-              Reset Demo Scenario
-            </button>
-          </div>
+            <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 600, letterSpacing: '-0.02em' }}>
+              Activity
+            </h2>
 
-          <div className="sim-cols">
-            <div className="sim-group">
-              <div className="sim-group-title">Time & {stopAtHours}h Cap Triggers</div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                <button
-                  className="btn btn-sm"
-                  onClick={() =>
-                    runAction('ff1', () =>
-                      api.runSimulation({ type: 'fast_forward', seconds: 3600 })
-                    )
-                  }
-                >
-                  +1h
-                </button>
-                <button
-                  className="btn btn-sm"
-                  onClick={() =>
-                    runAction('ff10', () =>
-                      api.runSimulation({ type: 'fast_forward', seconds: 36000 })
-                    )
-                  }
-                >
-                  +10h
-                </button>
-                {activeAccount && (
-                  <>
-                    <button
-                      className="btn btn-sm btn-amber"
-                      onClick={() =>
-                        runAction('near', () =>
-                          api.runSimulation({
-                            type: 'set_hours',
-                            username: activeAccount.username,
-                            hours: Math.max(0.5, stopAtHours - 0.2),
-                          })
-                        )
-                      }
-                    >
-                      Set {(stopAtHours - 0.2).toFixed(1)}h
-                    </button>
-                    <button
-                      className="btn btn-sm btn-mint"
-                      onClick={() =>
-                        runAction('hit', () =>
-                          api.runSimulation({
-                            type: 'set_hours',
-                            username: activeAccount.username,
-                            hours: stopAtHours + 0.1,
-                          })
-                        )
-                      }
-                    >
-                      Hit {stopAtHours}h Stop
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="sim-group">
-              <div className="sim-group-title">Conflicts & Monthly Cycle Reset</div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {snapshot.accounts
-                  .filter((a) => !a.isActiveOnRouter)
-                  .slice(0, 2)
-                  .map((a) => (
-                    <button
-                      key={a.id}
-                      className="btn btn-sm"
-                      onClick={() =>
-                        runAction('ext', () =>
-                          api.runSimulation({ type: 'external_change', username: a.username })
-                        )
-                      }
-                    >
-                      Roommate → {a.username}
-                    </button>
-                  ))}
-                <button
-                  className="btn btn-sm btn-mint"
-                  onClick={() =>
-                    runAction('qrst', () => api.runSimulation({ type: 'quota_reset' }))
-                  }
-                >
-                  25th Quota Reset
-                </button>
-              </div>
-            </div>
-
-            <div className="sim-group">
-              <div className="sim-group-title">Offline & Multi-Account Failover</div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                <button
-                  className={`btn btn-sm ${
-                    snapshot.simulation.networkReachable ? 'btn-coral' : 'btn-mint'
-                  }`}
-                  onClick={() =>
-                    runAction('net', () =>
-                      api.runSimulation({
-                        type: 'toggle_network',
-                        reachable: !snapshot.simulation!.networkReachable,
-                      })
-                    )
-                  }
-                >
-                  {snapshot.simulation.networkReachable ? 'Disconnect Router' : 'Reconnect Router'}
-                </button>
-                {snapshot.accounts.map((a) => {
-                  const failing = snapshot.simulation!.failAccountUsernames.includes(
-                    a.username.toLowerCase()
-                  );
-                  return (
-                    <button
-                      key={a.id}
-                      className={`btn btn-sm ${failing ? 'btn-coral' : ''}`}
-                      onClick={() =>
-                        runAction(`fail-${a.id}`, () =>
-                          api.runSimulation({
-                            type: 'toggle_fail_account',
-                            username: a.username,
-                          })
-                        )
-                      }
-                    >
-                      {failing ? `Restore ${a.username}` : `Fail ${a.username}`}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* HERO 3-CARD BENTO ROW */}
-      <section className="hero-bento">
-        {/* CARD 1: ACTIVE ACCOUNT & FULL PROJECTION STATS */}
-        <div className="bento-card glow-mint">
-          <div className="hero-main-top">
-            <div>
-              <div className="card-label">Currently Dialed PPPoE Account</div>
-              <div className="hero-account-title">
-                <span>
-                  {snapshot.isQuotaParked
-                    ? `Parked (${stopAtHours}h Cap Reached)`
-                    : snapshot.router.pppoeUsername || 'Not Connected'}
-                </span>
-                {activeAccount && (
-                  <span className={statusPillClass(activeAccount.status)}>
-                    {activeAccount.status}
-                  </span>
-                )}
-                {activeAccount?.subBadges.map((b) => (
-                  <span key={b} className="pill pill-violet">
-                    {b}
-                  </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div className="segmented">
+                {[
+                  { id: 'all', label: 'All' },
+                  { id: 'switches', label: 'Switches' },
+                  { id: 'manual', label: 'Manual' },
+                  { id: 'checks', label: 'Syncs' },
+                  { id: 'conflicts', label: 'Network' },
+                  { id: 'alerts', label: 'Alerts' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    className={logFilter === f.id ? 'is-selected' : ''}
+                    onClick={() => setLogFilter(f.id)}
+                  >
+                    {f.label}
+                  </button>
                 ))}
               </div>
-              <div className="hero-student-sub">
-                {activeAccount?.fullName || ''}
-                {activeAccount?.studentId ? ` · ID ${activeAccount.studentId}` : ''}
-                {snapshot.router.wanIp ? ` · WAN ${snapshot.router.wanIp}` : ''}
-              </div>
-            </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              {activeAccount && (
+              {snapshot.logs.length > 0 && !isCachedCloudOffline && (
                 <button
-                  className={`btn btn-sm ${activeAccount.isPinned ? 'btn-amber' : ''}`}
-                  disabled={busy !== null || isCachedCloudOffline}
-                  onClick={() =>
-                    runAction('pin-hero', () =>
-                      api.pinAccount(activeAccount.isPinned ? null : activeAccount.username)
-                    )
-                  }
+                  className="ctrl-btn ghost"
+                  onClick={() => runAction('clr-logs', () => api.clearLogs())}
                 >
-                  {activeAccount.isPinned ? 'Unpin Account' : 'Pin Account'}
+                  Clear
                 </button>
               )}
-              <DonutGauge pct={activeStopPct} />
             </div>
           </div>
 
-          {activeAccount ? (
-            <>
-              <div className="hero-stats-mid">
-                <div>
-                  <div className="big-timer">{formatHms(activeLiveSecs)}</div>
-                  <div className="settled-note">
-                    Settled on IUSERS: <strong>{formatHms(activeAccount.settledSeconds)}</strong> +
-                    Live Open Session: <strong>{formatHms(activeLiveInFlight)}</strong>
-                    {activeAccount.activeSessionCount > 1
-                      ? ` (${activeAccount.activeSessionCount} concurrent sessions)`
-                      : ''}
-                  </div>
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: '1.28rem', fontWeight: 700, color: 'var(--mint)' }}>
-                    {activeSafeRemHours.toFixed(2)} hrs left
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)' }}>
-                    Stops automatically at {stopAtHours}h ({hardLimitHours - stopAtHours}h buffer
-                    before {hardLimitHours}h bill)
-                  </div>
-                </div>
+          <div className="activity-list">
+            {filteredLogs.length === 0 ? (
+              <div style={{ padding: '24px 0', color: 'var(--label-tertiary)', fontSize: '0.81rem' }}>
+                No events recorded.
               </div>
-
-              <div className="dual-bar-wrap">
-                <div className="dual-bar-track">
-                  <div
-                    className={`dual-bar-settled ${
-                      activeLiveSecs >= stopAtSeconds
-                        ? 'dual-bar-stop'
-                        : activeAccount.status === 'Near Limit'
-                        ? 'dual-bar-warn'
-                        : ''
-                    }`}
-                    style={{ width: `${settledWidthPct}%` }}
-                  />
-                  <div
-                    className="dual-bar-inflight"
-                    style={{ width: `${inFlightWidthPct}%` }}
-                  />
-                </div>
-                <div
-                  className="stop-pin-line"
-                  style={{ left: `${stopPinPct}%` }}
-                  title={`Auto-stop cap: ${stopAtHours}h`}
-                />
-                <div className="bar-legend">
-                  <span>0h</span>
-                  <span style={{ color: 'var(--mint)' }}>● Settled + ○ Live Session</span>
-                  <span style={{ color: '#ffffff' }}>▲ {stopAtHours}h Auto-Stop</span>
-                  <span>{hardLimitHours}h Limit</span>
-                </div>
-              </div>
-
-              <div className="sub-tiles-3">
-                <div className="sub-tile">
-                  <div className="sub-tile-k">Continuous Switch Countdown</div>
-                  <div className="sub-tile-v">{formatCompact(liveContinuousSwitchSec)}</div>
-                  <div className="sub-tile-s">
-                    {snapshot.projection.continuousThresholdEta
-                      ? `ETA ${new Date(
-                          snapshot.projection.continuousThresholdEta
-                        ).toLocaleString([], {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}`
-                      : 'At continuous 24/7 burn'}
-                  </div>
-                </div>
-
-                <div className="sub-tile">
-                  <div className="sub-tile-k">Historical Rate Projection</div>
-                  <div className="sub-tile-v">
-                    {formatCompact(snapshot.projection.historicalSecondsToThreshold)}
-                  </div>
-                  <div className="sub-tile-s">
-                    Avg {snapshot.projection.historicalHoursPerDay.toFixed(1)}h/day (
-                    {snapshot.projection.burnRateHoursPerHour.toFixed(1)}x live burn)
-                  </div>
-                </div>
-
-                <div className="sub-tile">
-                  <div className="sub-tile-k">Combined Eligible Safe Pool</div>
-                  <div className="sub-tile-v" style={{ color: 'var(--mint)' }}>
-                    {totalPoolSafeHours.toFixed(1)} hrs
-                  </div>
-                  <div className="sub-tile-s">
-                    {(totalPoolSafeHours / 24).toFixed(1)} days continuous runway
-                  </div>
-                </div>
-              </div>
-            </>
-          ) : (
-            <div style={{ padding: '26px 0', color: 'var(--text-sub)', fontSize: '0.88rem' }}>
-              {snapshot.isQuotaParked
-                ? `All eligible accounts reached the ${stopAtHours}h stop cap. PPPoE is safely parked so zero accounts get billed extra. Add a fresh account or click Switch Now below to override.`
-                : 'No managed student account is currently active on the router. Click Sync Now or Switch Now on an account card below.'}
-            </div>
-          )}
-        </div>
-
-        {/* CARD 2: CONCENTRIC MULTI-RING QUOTA RADAR + ROUTER TELEMETRY */}
-        <div className="bento-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="card-label">Multi-Account Radar & Router</span>
-            <span
-              className={`pill ${
-                snapshot.networkHealth === 'online' ? 'pill-mint' : 'pill-amber'
-              }`}
-            >
-              {snapshot.networkHealth === 'online'
-                ? 'Campus Online'
-                : snapshot.networkHealth === 'portal_unreachable'
-                ? 'Portal Down'
-                : 'Off-Network'}
-            </span>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 18,
-              margin: '12px 0 8px',
-            }}
-          >
-            {(() => {
-              const radarAccounts = [...snapshot.accounts]
-                .sort((a, b) => {
-                  if (a.isActiveOnRouter !== b.isActiveOnRouter) return a.isActiveOnRouter ? -1 : 1;
-                  return b.effectiveUsedSeconds - a.effectiveUsedSeconds;
-                })
-                .slice(0, 4);
-              const colors = ['#2dd4bf', '#14b8a6', '#5eead4', '#38bdf8'];
-              return (
-                <>
-                  <ConcentricRings accounts={radarAccounts} stopAtSeconds={stopAtSeconds} />
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.76rem' }}>
-                    {radarAccounts.map((a, idx) => {
-                      const pct = Math.min(
-                        100,
-                        Math.round((a.effectiveUsedSeconds / Math.max(1, stopAtSeconds)) * 100)
-                      );
-                      return (
-                        <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                          <span
-                            style={{
-                              width: 8,
-                              height: 8,
-                              borderRadius: '50%',
-                              background:
-                                a.effectiveUsedSeconds >= stopAtSeconds ? '#fb7185' : colors[idx % 4],
-                            }}
-                          />
-                          <span style={{ color: a.isActiveOnRouter ? 'var(--text-main)' : 'var(--text-sub)' }}>
-                            {a.username}
-                          </span>
-                          <strong>{pct}%</strong>
+            ) : (
+              filteredLogs.map((l: ActivityLogEntry) => {
+                const dot =
+                  l.level === 'error'
+                    ? 'dot-red'
+                    : l.level === 'warn'
+                    ? 'dot-amber'
+                    : l.level === 'success'
+                    ? 'dot-green'
+                    : 'dot-muted';
+                return (
+                  <div key={l.id} className="activity-row">
+                    <div className="activity-left">
+                      <span className={`signal-dot ${dot}`} style={{ marginTop: 6 }} />
+                      <div>
+                        <div className="activity-title">
+                          {l.mode === 'simulation' ? 'Sandbox · ' : ''}
+                          {l.title}
                         </div>
-                      );
-                    })}
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-
-          <div className="telem-rows">
-            <div className="telem-row">
-              <span>Router PPPoE State</span>
-              <span
-                style={{
-                  color:
-                    snapshot.router.connectState === 'connected'
-                      ? 'var(--mint)'
-                      : 'var(--amber)',
-                }}
-              >
-                {snapshot.router.connectState.toUpperCase()} ({snapshot.router.statusCode || '—'})
-              </span>
-            </div>
-            <div className="telem-row">
-              <span>PPPoE Session Uptime</span>
-              <span>
-                {snapshot.router.connectState === 'connected'
-                  ? formatHms(snapshot.router.wanConnectTimeSeconds + driftSec)
-                  : '0h 00m 00s'}
-              </span>
-            </div>
-            <div className="telem-row">
-              <span>Next Auto Check</span>
-              <span>
-                {snapshot.networkHealth === 'off_network'
-                  ? 'Probing 15s'
-                  : nextCheckRemSec !== null
-                  ? `in ${formatCompact(nextCheckRemSec)}`
-                  : 'Scheduled'}
-              </span>
-            </div>
-            <div className="telem-row">
-              <span>Last IUSERS Sync</span>
-              <span>{formatAgo(snapshot.lastPortalSyncAt, tickMs)}</span>
-            </div>
-            <div className="telem-row">
-              <span>Telegram Bot</span>
-              <span>
-                {snapshot.settings.telegramBotUsername
-                  ? `@${snapshot.settings.telegramBotUsername} (${
-                      1 + (snapshot.settings.telegramGroupChats?.length || 0)
-                    } chat${(snapshot.settings.telegramGroupChats?.length || 0) > 0 ? 's' : ''})`
-                  : 'Not paired'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* CARD 3: 25TH BILLING CYCLE MINI-CALENDAR WIDGET */}
-        <CycleCalendarCard
-          resetDay={snapshot.settings.billingCycleResetDay}
-          secondsUntilReset={Math.max(0, snapshot.projection.secondsUntilCycleReset - driftSec)}
-          safeThroughReset={snapshot.projection.safeThroughCycleReset}
-          nowMs={virtualNowMs}
-        />
-      </section>
-
-      {/* STUDENT ACCOUNTS ROSTER CARDS */}
-      <div className="sec-bar">
-        <h2 className="sec-title">
-          Configured Student Accounts ({snapshot.accounts.length}) · Auto-Stop at {stopAtHours}h
-        </h2>
-        <button
-          className="btn btn-solid-mint btn-sm"
-          disabled={isCachedCloudOffline}
-          onClick={() => setAccountModal({ mode: 'add' })}
-        >
-          + Add Student Account
-        </button>
-      </div>
-
-      <section className="accounts-bento">
-        {snapshot.accounts.map((acc, idx) => {
-          const isFlowingAcc = acc.isActiveOnRouter && isRouterFlowing;
-          const liveSecs = isFlowingAcc
-            ? acc.effectiveUsedSeconds + driftSec * burnFactor
-            : acc.effectiveUsedSeconds;
-          const liveInFlight = isFlowingAcc
-            ? acc.inFlightSeconds + driftSec * burnFactor
-            : acc.inFlightSeconds;
-          const remStopHrs = Math.max(0, (stopAtSeconds - liveSecs) / 3600);
-          const remHardHrs = Math.max(0, (hardLimitSeconds - liveSecs) / 3600);
-
-          const sPct = Math.min(100, (acc.settledSeconds / Math.max(1, hardLimitSeconds)) * 100);
-          const iPct = Math.min(100 - sPct, (liveInFlight / Math.max(1, hardLimitSeconds)) * 100);
-          const isStopped = liveSecs >= stopAtSeconds;
-
-          return (
-            <div
-              key={acc.id}
-              className={`bento-card ${
-                acc.isActiveOnRouter
-                  ? 'glow-mint active-outline'
-                  : isStopped
-                  ? 'glow-coral'
-                  : acc.status === 'Near Limit'
-                  ? 'glow-amber'
-                  : ''
-              }`}
-            >
-              <div className="acc-head">
-                <div className="acc-identity">
-                  <div
-                    className="acc-avatar"
-                    style={{
-                      color: isStopped
-                        ? 'var(--coral)'
-                        : acc.status === 'Near Limit'
-                        ? 'var(--amber)'
-                        : 'var(--mint)',
-                    }}
-                  >
-                    {acc.username.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: '1.02rem' }}>
-                      {acc.username}{' '}
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>
-                        #{acc.priority}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '0.76rem', color: 'var(--text-sub)' }}>
-                      {acc.fullName || 'Awaiting portal sync'}
-                      {acc.studentId ? ` · ${acc.studentId}` : ''}
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                  <span className={statusPillClass(acc.status)}>
-                    {isStopped && !acc.isActiveOnRouter ? `Stopped >=${stopAtHours}h` : acc.status}
-                  </span>
-                  {acc.subBadges.map((sb) => (
-                    <span key={sb} className="pill pill-violet">
-                      {sb}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              {/* Dual Progress Bar + Sparkline Row */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 14 }}>
-                <div className="dual-bar-wrap" style={{ flex: 1, margin: 0 }}>
-                  <div className="dual-bar-track">
-                    <div
-                      className={`dual-bar-settled ${
-                        isStopped
-                          ? 'dual-bar-stop'
-                          : acc.status === 'Near Limit'
-                          ? 'dual-bar-warn'
-                          : ''
-                      }`}
-                      style={{ width: `${sPct}%` }}
-                    />
-                    <div className="dual-bar-inflight" style={{ width: `${iPct}%` }} />
-                  </div>
-                  <div className="stop-pin-line" style={{ left: `${stopPinPct}%` }} />
-                </div>
-                <MiniWaveSparkline
-                  seed={idx + 1}
-                  color={isStopped ? '#fb7185' : acc.status === 'Near Limit' ? '#f59e0b' : '#2dd4bf'}
-                />
-              </div>
-
-              <div className="acc-metrics-4">
-                <div>
-                  <div className="m-k">Total Effective Usage</div>
-                  <div className="m-v">{(liveSecs / 3600).toFixed(2)} hrs</div>
-                  <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
-                    {formatHms(liveSecs)}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="m-k">Remaining to {stopAtHours}h / {hardLimitHours}h</div>
-                  <div className="m-v" style={{ color: isStopped ? 'var(--coral)' : 'var(--mint)' }}>
-                    {remStopHrs.toFixed(1)}h{' '}
-                    <span style={{ color: 'var(--text-dim)', fontWeight: 500 }}>
-                      / {remHardHrs.toFixed(1)}h
-                    </span>
-                  </div>
-                  <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)' }}>
-                    {isStopped ? 'At/Past 190h Stop Cap' : 'Zero-overage safe hrs'}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="m-k">Settled vs Open Session</div>
-                  <div className="m-v">
-                    {(acc.settledSeconds / 3600).toFixed(1)}h{' '}
-                    <span style={{ color: 'var(--text-sub)', fontWeight: 500 }}>
-                      + {(liveInFlight / 3600).toFixed(2)}h
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="m-k">Last Sync & Avg Rate</div>
-                  <div className="m-v">
-                    {formatAgo(acc.lastSyncedAt, tickMs)}
-                    {acc.historicalHoursPerDay !== null && (
-                      <span style={{ color: 'var(--text-sub)', fontWeight: 500 }}>
-                        {' '}
-                        · {acc.historicalHoursPerDay.toFixed(1)}h/d
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {acc.extraSeconds > 0 && (
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    padding: '7px 11px',
-                    borderRadius: 9,
-                    background: 'var(--coral-soft)',
-                    color: '#fda4af',
-                    fontSize: '0.76rem',
-                    fontWeight: 600,
-                    marginBottom: 10,
-                  }}
-                >
-                  <span>Overage (+{formatHms(acc.extraSeconds)})</span>
-                  <span>Est. Bill: {acc.estimatedBillTaka.toFixed(2)} Taka</span>
-                </div>
-              )}
-
-              {acc.openSessions.length > 0 && (
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-                  {acc.openSessions.map((s, si) => (
-                    <span key={si} className="pill pill-mint" style={{ fontSize: '0.7rem' }}>
-                      ● {s.location || 'Active Session'} · {s.usedMb.toFixed(0)} MB
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {acc.lastSyncError && (
-                <div style={{ fontSize: '0.74rem', color: 'var(--coral)', marginBottom: 8 }}>
-                  {acc.lastSyncError}
-                </div>
-              )}
-
-              <div className="acc-footer">
-                <label
-                  className="sw-toggle"
-                  onClick={() =>
-                    !isCachedCloudOffline &&
-                    runAction(`el-${acc.id}`, () =>
-                      api.updateAccount(acc.id, { eligible: !acc.eligible })
-                    )
-                  }
-                >
-                  <div className={`sw-track ${acc.eligible ? 'on' : ''}`}>
-                    <div className="sw-knob" />
-                  </div>
-                  <span>Auto-Rotate</span>
-                </label>
-
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {!acc.isActiveOnRouter ? (
-                    <button
-                      className="btn btn-sm btn-mint"
-                      disabled={busy !== null || isCachedCloudOffline}
-                      onClick={() => handleManualSwitch(acc)}
-                    >
-                      Switch Now
-                    </button>
-                  ) : (
-                    <button
-                      className={`btn btn-sm ${acc.isPinned ? 'btn-amber' : ''}`}
-                      disabled={busy !== null || isCachedCloudOffline}
-                      onClick={() =>
-                        runAction('pin-c', () =>
-                          api.pinAccount(acc.isPinned ? null : acc.username)
-                        )
-                      }
-                    >
-                      {acc.isPinned ? 'Unpin' : 'Pin'}
-                    </button>
-                  )}
-
-                  <button
-                    className="btn btn-sm"
-                    disabled={isCachedCloudOffline}
-                    onClick={() => setAccountModal({ mode: 'edit', acc })}
-                  >
-                    Edit
-                  </button>
-
-                  <button
-                    className="btn btn-sm btn-coral"
-                    disabled={isCachedCloudOffline}
-                    onClick={() => {
-                      if (window.confirm(`Delete student account "${acc.username}"?`)) {
-                        void runAction(`del-${acc.id}`, () => api.deleteAccount(acc.id));
-                      }
-                    }}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </section>
-
-      {/* ACTIVITY & AUDIT TIMELINE CARD */}
-      <section className="bento-card">
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 12,
-          }}
-        >
-          <h2 className="sec-title">Activity & Audit Timeline</h2>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <div className="chip-row">
-              {[
-                { id: 'all', label: 'All' },
-                { id: 'switches', label: 'Auto-Switches' },
-                { id: 'manual', label: 'Manual' },
-                { id: 'checks', label: 'Sync Checks' },
-                { id: 'conflicts', label: 'Network & Conflicts' },
-                { id: 'alerts', label: 'Warnings & Errors' },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  className={`chip ${logFilter === f.id ? 'active' : ''}`}
-                  onClick={() => setLogFilter(f.id)}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-            {snapshot.logs.length > 0 && !isCachedCloudOffline && (
-              <button
-                className="btn btn-sm"
-                onClick={() => runAction('clr-logs', () => api.clearLogs())}
-              >
-                Clear
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="timeline-scroll">
-          {filteredLogs.length === 0 ? (
-            <div style={{ padding: '22px 0', textAlign: 'center', color: 'var(--text-dim)' }}>
-              No matching events recorded yet.
-            </div>
-          ) : (
-            filteredLogs.map((l: ActivityLogEntry) => {
-              const dotColor =
-                l.level === 'error'
-                  ? 'var(--coral)'
-                  : l.level === 'warn'
-                  ? 'var(--amber)'
-                  : l.level === 'success'
-                  ? 'var(--mint)'
-                  : '#64748b';
-              return (
-                <div key={l.id} className="timeline-item">
-                  <div style={{ display: 'flex', gap: 11 }}>
-                    <span className="tl-dot" style={{ background: dotColor }} />
-                    <div>
-                      <div style={{ fontWeight: 600 }}>
-                        {l.mode === 'simulation' && (
-                          <span className="pill pill-violet" style={{ marginRight: 6 }}>
-                            SIM
-                          </span>
-                        )}
-                        {l.title}
+                        {l.details && <div className="activity-detail">{l.details}</div>}
                       </div>
-                      {l.details && (
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)', marginTop: 2 }}>
-                          {l.details}
-                        </div>
-                      )}
                     </div>
-                  </div>
-                  <div
-                    style={{
-                      fontSize: '0.72rem',
-                      color: 'var(--text-dim)',
-                      textAlign: 'right',
-                      whiteSpace: 'nowrap',
-                      fontVariantNumeric: 'tabular-nums',
-                    }}
-                  >
-                    <div>
+                    <div className="activity-time">
                       {new Date(l.timestamp).toLocaleTimeString([], {
                         hour: '2-digit',
                         minute: '2-digit',
-                        second: '2-digit',
                       })}
                     </div>
-                    <div>{formatAgo(l.timestamp, tickMs)}</div>
                   </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </section>
+                );
+              })
+            )}
+          </div>
+        </section>
+      </main>
 
       {accountModal && (
         <AccountModal
@@ -1436,49 +1311,39 @@ export function App() {
           onToast={showToast}
         />
       )}
-    </div>
+    </>
   );
 }
 
-/* --- SVG Visual Components Inspired by Reference Bento Image --- */
-
-function ShieldSvg() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-      <path d="M8.5 12.5a5 5 0 0 1 7 0" strokeLinecap="round" />
-      <circle cx="12" cy="15.5" r="1" fill="currentColor" />
-    </svg>
-  );
-}
+/* --- Apple-Inspired Minimal SVG Components --- */
 
 function DonutGauge({ pct }: { pct: number }) {
-  const r = 24;
+  const r = 22;
   const c = 2 * Math.PI * r;
   const offset = c * (1 - Math.min(100, Math.max(0, pct)) / 100);
-  const stroke = pct >= 100 ? '#fb7185' : pct >= 90 ? '#f59e0b' : '#2dd4bf';
+  const stroke = pct >= 100 ? 'var(--red)' : pct >= 90 ? 'var(--amber)' : 'var(--green)';
   return (
-    <svg width="62" height="62" viewBox="0 0 62 62">
-      <circle cx="31" cy="31" r={r} fill="none" stroke="#232734" strokeWidth="5.5" />
+    <svg width="56" height="56" viewBox="0 0 56 56">
+      <circle cx="28" cy="28" r={r} fill="none" stroke="var(--track)" strokeWidth="4.5" />
       <circle
-        cx="31"
-        cy="31"
+        cx="28"
+        cy="28"
         r={r}
         fill="none"
         stroke={stroke}
-        strokeWidth="5.5"
+        strokeWidth="4.5"
         strokeLinecap="round"
         strokeDasharray={c}
         strokeDashoffset={offset}
-        transform="rotate(-90 31 31)"
+        transform="rotate(-90 28 28)"
       />
       <text
-        x="31"
-        y="34.5"
+        x="28"
+        y="31.5"
         textAnchor="middle"
-        fill="#f4f5f8"
-        fontSize="11.5"
-        fontWeight="700"
+        fill="var(--label-primary)"
+        fontSize="11"
+        fontWeight="600"
       >
         {pct}%
       </text>
@@ -1493,22 +1358,22 @@ function ConcentricRings({
   accounts: AccountView[];
   stopAtSeconds: number;
 }) {
-  const radii = [50, 39, 28, 17];
-  const colors = ['#2dd4bf', '#14b8a6', '#5eead4', '#38bdf8'];
+  const radii = [48, 37, 26, 15];
+  const colors = ['#30d158', '#64d2ff', '#f5f5f7', '#86868b'];
   return (
-    <svg width="116" height="116" viewBox="0 0 116 116">
+    <svg width="112" height="112" viewBox="0 0 112 112" style={{ flexShrink: 0 }}>
       {accounts.slice(0, 4).map((acc, i) => {
         const r = radii[i];
         const c = 2 * Math.PI * r;
         const ratio = Math.min(1, acc.effectiveUsedSeconds / Math.max(1, stopAtSeconds));
         const offset = c * (1 - Math.max(ratio, acc.isActiveOnRouter ? 0.04 : 0));
-        const stroke = acc.effectiveUsedSeconds >= stopAtSeconds ? '#fb7185' : colors[i];
+        const stroke = acc.effectiveUsedSeconds >= stopAtSeconds ? 'var(--red)' : colors[i];
         return (
           <g key={acc.id}>
-            <circle cx="58" cy="58" r={r} fill="none" stroke="#222633" strokeWidth="5.5" />
+            <circle cx="56" cy="56" r={r} fill="none" stroke="var(--track)" strokeWidth="5.5" />
             <circle
-              cx="58"
-              cy="58"
+              cx="56"
+              cy="56"
               r={r}
               fill="none"
               stroke={stroke}
@@ -1516,22 +1381,11 @@ function ConcentricRings({
               strokeLinecap="round"
               strokeDasharray={c}
               strokeDashoffset={offset}
-              transform="rotate(-90 58 58)"
+              transform="rotate(-90 56 56)"
             />
           </g>
         );
       })}
-    </svg>
-  );
-}
-
-function MiniWaveSparkline({ seed, color }: { seed: number; color: string }) {
-  const y1 = 18 - (seed % 3) * 3;
-  const y2 = 8 + (seed % 2) * 5;
-  const d = `M2 ${y1} C 14 ${y2}, 22 22, 34 11 S 50 18, 62 7`;
-  return (
-    <svg width="64" height="24" viewBox="0 0 64 24" style={{ flexShrink: 0 }}>
-      <path d={d} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }
@@ -1568,69 +1422,56 @@ function CycleCalendarCard(props: {
   for (let d = 1; d <= daysInMonth; d++) cells.push(d);
 
   return (
-    <div className="bento-card glow-mint">
-      <div className="cal-header">
-        <div>
-          <div className="card-label">Billing Cycle</div>
-          <div style={{ fontWeight: 700, fontSize: '0.96rem', marginTop: 3 }}>
-            {monthNames[month]} {year}
+    <div className="surface-card">
+      <div>
+        <div className="ios-cal-top">
+          <div>
+            <div className="eyebrow">Billing Cycle</div>
+            <div className="ios-cal-month">
+              {monthNames[month]} {year}
+            </div>
           </div>
-          <div style={{ fontSize: '0.73rem', color: 'var(--mint)', marginTop: 2 }}>
-            Resets in {formatCompact(props.secondsUntilReset)}
+          <div>
+            <div className="ios-cal-reset-num">{props.resetDay}</div>
+            <div style={{ fontSize: '0.68rem', color: 'var(--label-tertiary)', textAlign: 'right' }}>
+              Reset Day
+            </div>
           </div>
         </div>
-        <div>
-          <div className="cal-big-day">{props.resetDay}</div>
-          <div style={{ fontSize: '0.67rem', color: 'var(--text-dim)', textAlign: 'right' }}>
-            Reset Date
-          </div>
+
+        <div className="ios-cal-grid">
+          {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+            <div key={i} className="ios-cal-dow">
+              {d}
+            </div>
+          ))}
+          {cells.map((day, idx) => (
+            <div
+              key={idx}
+              className={`ios-cal-day ${day === today ? 'today' : ''} ${
+                day === props.resetDay && day !== today ? 'reset-day' : ''
+              }`}
+              title={
+                day === props.resetDay ? `IUT Cycle Reset (Day ${props.resetDay})` : undefined
+              }
+            >
+              {day ?? ''}
+            </div>
+          ))}
         </div>
       </div>
 
-      <div className="cal-grid">
-        {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => (
-          <div key={d} className="cal-dow">
-            {d}
-          </div>
-        ))}
-        {cells.map((day, idx) => (
-          <div
-            key={idx}
-            className={`cal-cell ${day === today ? 'is-today' : ''} ${
-              day === props.resetDay && day !== today ? 'is-reset' : ''
-            }`}
-            title={
-              day === props.resetDay
-                ? `IUT 200h Billing Cycle Reset (Day ${props.resetDay})`
-                : undefined
-            }
-          >
-            {day ?? ''}
-          </div>
-        ))}
-      </div>
-
-      <div
-        style={{
-          marginTop: 12,
-          padding: '7px 10px',
-          borderRadius: 10,
-          background: 'var(--bg-card-inset)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          fontSize: '0.75rem',
-        }}
-      >
-        <span style={{ color: 'var(--text-sub)' }}>Active Runway</span>
-        <strong style={{ color: props.safeThroughReset ? 'var(--mint)' : '#fbbf24' }}>
-          {props.safeThroughReset ? 'Safe Thru Reset' : 'Rotates Pre-Reset'}
-        </strong>
+      <div className="ios-cal-foot">
+        <span>Resets in {formatCompact(props.secondsUntilReset)}</span>
+        <span style={{ color: 'var(--label-primary)', fontWeight: 500 }}>
+          {props.safeThroughReset ? 'Safe thru reset' : 'Rotates pre-reset'}
+        </span>
       </div>
     </div>
   );
 }
 
-/* --- Modals --- */
+/* --- Clean Sheet Modals --- */
 
 function AccountModal(props: {
   mode: 'add' | 'edit';
@@ -1646,23 +1487,21 @@ function AccountModal(props: {
   const [err, setErr] = useState<string | null>(null);
 
   return (
-    <div className="modal-mask" onClick={props.onClose}>
-      <div className="modal-box" style={{ maxWidth: 500 }} onClick={(e) => e.stopPropagation()}>
+    <div className="sheet-backdrop" onClick={props.onClose}>
+      <div className="sheet-modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
         <div
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            marginBottom: 18,
+            marginBottom: 20,
           }}
         >
-          <h3 style={{ margin: 0, fontSize: '1.08rem' }}>
-            {props.mode === 'add'
-              ? 'Add Student PPPoE Account'
-              : `Edit "${props.account?.username}"`}
+          <h3 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 600, letterSpacing: '-0.02em' }}>
+            {props.mode === 'add' ? 'New Student Account' : props.account?.username}
           </h3>
-          <button className="btn btn-sm" onClick={props.onClose}>
-            Close
+          <button className="ctrl-btn ghost" onClick={props.onClose}>
+            Done
           </button>
         </div>
 
@@ -1694,36 +1533,34 @@ function AccountModal(props: {
             }
           }}
         >
-          <div className="form-grid-2">
-            <div className="field">
-              <label>IUT Dial-Up Username</label>
+          <div className="sheet-grid">
+            <div className="apple-field">
+              <label>Username</label>
               <input
-                className="field-input"
+                className="apple-input"
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
               />
             </div>
 
-            <div className="field">
-              <label>Priority Order</label>
+            <div className="apple-field">
+              <label>Priority</label>
               <input
                 type="number"
                 min={1}
                 max={99}
-                className="field-input"
+                className="apple-input"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value)}
               />
             </div>
 
-            <div className="field full">
-              <label>
-                Password {props.mode === 'edit' ? '(leave blank to keep current)' : ''}
-              </label>
+            <div className="apple-field full">
+              <label>Password {props.mode === 'edit' ? '(optional)' : ''}</label>
               <input
                 type="password"
-                className="field-input"
+                className="apple-input"
                 required={props.mode === 'add'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -1731,28 +1568,26 @@ function AccountModal(props: {
               />
             </div>
 
-            <div className="field full">
-              <label className="sw-toggle" onClick={() => setEligible((v) => !v)}>
-                <div className={`sw-track ${eligible ? 'on' : ''}`}>
-                  <div className="sw-knob" />
+            <div className="apple-field full" style={{ marginTop: 4 }}>
+              <label className="ios-switch" onClick={() => setEligible((v) => !v)}>
+                <div className={`ios-switch-track ${eligible ? 'on' : ''}`}>
+                  <div className="ios-switch-thumb" />
                 </div>
-                <span style={{ color: 'var(--text-main)', fontWeight: 600 }}>
-                  Eligible for Automatic 190h Rotation
-                </span>
+                <span style={{ color: 'var(--label-primary)' }}>Eligible for automatic rotation</span>
               </label>
             </div>
           </div>
 
           {err && (
-            <div style={{ color: 'var(--coral)', fontSize: '0.79rem', marginTop: 12 }}>{err}</div>
+            <div style={{ color: 'var(--red)', fontSize: '0.79rem', marginTop: 12 }}>{err}</div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
-            <button type="button" className="btn" onClick={props.onClose}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 24 }}>
+            <button type="button" className="ctrl-btn" onClick={props.onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-solid-mint" disabled={saving}>
-              {saving ? 'Saving...' : 'Save Account'}
+            <button type="submit" className="ctrl-btn primary" disabled={saving}>
+              {saving ? 'Saving…' : 'Save'}
             </button>
           </div>
         </form>
@@ -1785,19 +1620,21 @@ function SettingsModal(props: {
   const [saving, setSaving] = useState(false);
 
   return (
-    <div className="modal-mask" onClick={props.onClose}>
-      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+    <div className="sheet-backdrop" onClick={props.onClose}>
+      <div className="sheet-modal" onClick={(e) => e.stopPropagation()}>
         <div
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            marginBottom: 18,
+            marginBottom: 20,
           }}
         >
-          <h3 style={{ margin: 0, fontSize: '1.08rem' }}>Quota, Router & Engine Settings</h3>
-          <button className="btn btn-sm" onClick={props.onClose}>
-            Close
+          <h3 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 600, letterSpacing: '-0.02em' }}>
+            Settings
+          </h3>
+          <button className="ctrl-btn ghost" onClick={props.onClose}>
+            Done
           </button>
         </div>
 
@@ -1825,138 +1662,138 @@ function SettingsModal(props: {
             }
           }}
         >
-          <div className="form-grid-2">
-            <div className="field">
-              <label>Auto-Stop Every Account At (Hours)</label>
+          <div className="sheet-grid">
+            <div className="apple-field">
+              <label>Auto-Stop Cap (Hours)</label>
               <input
                 type="number"
                 step="0.5"
                 min="1"
-                className="field-input"
+                className="apple-input"
                 value={stopAtHours}
                 onChange={(e) => setStopAtHours(e.target.value)}
               />
             </div>
 
-            <div className="field">
-              <label>IUT Free Monthly Quota (Hours)</label>
+            <div className="apple-field">
+              <label>Monthly Free Quota (Hours)</label>
               <input
                 type="number"
                 step="1"
                 min="1"
-                className="field-input"
+                className="apple-input"
                 value={monthlyLimitHours}
                 onChange={(e) => setMonthlyLimitHours(e.target.value)}
               />
             </div>
 
-            <div className="field full">
+            <div className="apple-field full" style={{ margin: '4px 0' }}>
               <label
-                className="sw-toggle"
+                className="ios-switch"
                 onClick={() => setHardStopAtThreshold((v) => !v)}
               >
-                <div className={`sw-track ${hardStopAtThreshold ? 'on' : ''}`}>
-                  <div className="sw-knob" />
+                <div className={`ios-switch-track ${hardStopAtThreshold ? 'on' : ''}`}>
+                  <div className="ios-switch-thumb" />
                 </div>
-                <span style={{ color: 'var(--text-main)', fontWeight: 600 }}>
-                  Hard-Stop PPPoE Dial-Up if ALL Eligible Accounts Reach {stopAtHours}h
+                <span style={{ color: 'var(--label-primary)' }}>
+                  Park PPPoE dial-up when all eligible accounts reach {stopAtHours}h
                 </span>
               </label>
             </div>
 
-            <div className="field">
-              <label>Near-Limit Warning Margin (Hours)</label>
+            <div className="apple-field">
+              <label>Warning Margin (Hours)</label>
               <input
                 type="number"
                 min="1"
-                className="field-input"
+                className="apple-input"
                 value={nearLimitWarningHours}
                 onChange={(e) => setNearLimitWarningHours(e.target.value)}
               />
             </div>
 
-            <div className="field">
-              <label>Account Rotation Strategy</label>
+            <div className="apple-field">
+              <label>Rotation Strategy</label>
               <select
-                className="field-input"
+                className="apple-input"
                 value={rotationStrategy}
                 onChange={(e) => setRotationStrategy(e.target.value as any)}
               >
-                <option value="most_remaining">Most Remaining Hours First</option>
-                <option value="priority_order">Priority Order (#1, #2...)</option>
+                <option value="most_remaining">Most remaining hours first</option>
+                <option value="priority_order">Priority order</option>
               </select>
             </div>
 
-            <div className="field">
-              <label>Portal Sync Interval (Seconds)</label>
+            <div className="apple-field">
+              <label>Portal Sync Interval (Sec)</label>
               <input
                 type="number"
                 min="30"
-                className="field-input"
+                className="apple-input"
                 value={checkIntervalSeconds}
                 onChange={(e) => setCheckIntervalSeconds(e.target.value)}
               />
             </div>
 
-            <div className="field">
-              <label>Billing Cycle Reset Day (IUSERS = 25)</label>
+            <div className="apple-field">
+              <label>Cycle Reset Day</label>
               <input
                 type="number"
                 min="1"
                 max="28"
-                className="field-input"
+                className="apple-input"
                 value={billingCycleResetDay}
                 onChange={(e) => setBillingCycleResetDay(e.target.value)}
               />
             </div>
 
-            <div className="field">
-              <label>External Router Edit Grace Hold (Mins)</label>
+            <div className="apple-field">
+              <label>External Edit Hold (Mins)</label>
               <input
                 type="number"
                 min="0"
-                className="field-input"
+                className="apple-input"
                 value={externalChangeGraceMinutes}
                 onChange={(e) => setExternalChangeGraceMinutes(e.target.value)}
               />
             </div>
 
-            <div className="field">
-              <label>Router Admin URL</label>
+            <div className="apple-field">
+              <label>Router URL</label>
               <input
-                className="field-input"
+                className="apple-input"
                 value={routerUrl}
                 onChange={(e) => setRouterUrl(e.target.value)}
               />
             </div>
 
-            <div className="field">
+            <div className="apple-field">
               <label>Router Admin Password</label>
               <input
                 type="password"
-                className="field-input"
+                className="apple-input"
                 value={routerAdminPassword}
                 onChange={(e) => setRouterAdminPassword(e.target.value)}
-                placeholder={s.routerPasswordMasked || 'Keep existing'}
+                placeholder={s.routerPasswordMasked || 'Unchanged'}
               />
             </div>
 
-            <div className="field">
-              <label>IUT Usage Portal URL</label>
+            <div className="apple-field">
+              <label>IUSERS Portal URL</label>
               <input
-                className="field-input"
+                className="apple-input"
                 value={portalUrl}
                 onChange={(e) => setPortalUrl(e.target.value)}
               />
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
-            <button type="button" className="btn" onClick={props.onClose}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 24 }}>
+            <button type="button" className="ctrl-btn" onClick={props.onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-solid-mint" disabled={saving}>
-              {saving ? 'Saving...' : 'Save Settings'}
+            <button type="submit" className="ctrl-btn primary" disabled={saving}>
+              {saving ? 'Saving…' : 'Save'}
             </button>
           </div>
         </form>
@@ -1991,75 +1828,72 @@ function RemoteCloudTelegramModal(props: {
   ]);
 
   return (
-    <div className="modal-mask" onClick={props.onClose}>
-      <div className="modal-box" style={{ maxWidth: 720 }} onClick={(e) => e.stopPropagation()}>
+    <div className="sheet-backdrop" onClick={props.onClose}>
+      <div className="sheet-modal" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
         <div
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            marginBottom: 18,
+            marginBottom: 22,
           }}
         >
-          <h3 style={{ margin: 0, fontSize: '1.08rem' }}>
-            GitHub Cloud Dashboard, Off-Campus QR & Telegram Groups
+          <h3 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 600, letterSpacing: '-0.02em' }}>
+            Cloud Access & Telegram
           </h3>
-          <button className="btn btn-sm" onClick={props.onClose}>
-            Close
+          <button className="ctrl-btn ghost" onClick={props.onClose}>
+            Done
           </button>
         </div>
 
-        {/* 1. PERMANENT GITHUB PAGES CLOUD LINK + QR */}
+        {/* SECTION 1: CLOUD PAIRING */}
         <div
           style={{
-            background: 'var(--bg-card-inset)',
-            border: '1px solid var(--border-soft)',
-            borderRadius: 16,
-            padding: 16,
-            marginBottom: 16,
             display: 'flex',
-            gap: 18,
+            gap: 20,
             flexWrap: 'wrap',
             alignItems: 'center',
+            paddingBottom: 22,
+            marginBottom: 22,
+            borderBottom: '1px solid var(--hairline)',
           }}
         >
           {info?.qrSvg ? (
-            <div className="qr-box" dangerouslySetInnerHTML={{ __html: info.qrSvg }} />
+            <div className="qr-squircle" dangerouslySetInnerHTML={{ __html: info.qrSvg }} />
           ) : (
-            <div className="qr-box" />
+            <div className="qr-squircle" />
           )}
 
           <div style={{ flex: 1, minWidth: 230 }}>
-            <div className="card-label" style={{ color: 'var(--mint)', marginBottom: 4 }}>
-              Permanent Free GitHub Pages Cloud URL + Live Tunnel
+            <div style={{ fontWeight: 600, fontSize: '0.94rem', marginBottom: 4 }}>
+              Off-Campus GitHub Cloud Link
             </div>
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-sub)', marginBottom: 10 }}>
-              Scan once on mobile data or home Wi-Fi. Hosted free on GitHub Pages — automatically
-              follows new tunnel URLs after PC reboots and caches your latest stats even when your
-              dorm PC is turned off!
+            <div style={{ fontSize: '0.8rem', color: 'var(--label-secondary)', marginBottom: 12 }}>
+              Scan once on mobile data or external Wi-Fi. Automatically tracks new tunnel URLs after
+              reboots and caches your latest usage snapshot when the dorm host is offline.
             </div>
 
             {info && (
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-sub)', marginBottom: 10 }}>
+              <div style={{ fontSize: '0.76rem', color: 'var(--label-secondary)', marginBottom: 14 }}>
                 <div>
-                  Permanent GitHub URL:{' '}
+                  Cloud:{' '}
                   <a
                     href={info.pairUrl}
                     target="_blank"
                     rel="noreferrer"
-                    style={{ color: 'var(--mint)' }}
+                    style={{ color: 'var(--label-primary)' }}
                   >
                     {info.cloudPagesUrl || 'GitHub Pages'}
                   </a>
                 </div>
                 {props.snapshot.tunnel.publicUrl && (
                   <div style={{ marginTop: 3 }}>
-                    Live Dorm Tunnel:{' '}
+                    Tunnel:{' '}
                     <a
                       href={info.directTunnelUrl}
                       target="_blank"
                       rel="noreferrer"
-                      style={{ color: 'var(--text-main)' }}
+                      style={{ color: 'var(--label-secondary)' }}
                     >
                       {props.snapshot.tunnel.publicUrl}
                     </a>
@@ -2072,22 +1906,22 @@ function RemoteCloudTelegramModal(props: {
               {info && (
                 <>
                   <button
-                    className="btn btn-sm btn-solid-mint"
+                    className="ctrl-btn primary"
                     onClick={() => {
                       navigator.clipboard.writeText(info.pairUrl);
-                      props.onToast('Copied permanent GitHub Cloud pairing URL!');
+                      props.onToast('Copied permanent Cloud URL');
                     }}
                   >
-                    Copy Permanent Cloud Link
+                    Copy Cloud Link
                   </button>
                   <button
-                    className="btn btn-sm"
+                    className="ctrl-btn"
                     onClick={() => {
                       navigator.clipboard.writeText(info.directTunnelUrl);
-                      props.onToast('Copied direct Cloudflare HTTPS tunnel link!');
+                      props.onToast('Copied direct tunnel link');
                     }}
                   >
-                    Copy Direct Tunnel Link
+                    Copy Direct Tunnel
                   </button>
                 </>
               )}
@@ -2095,38 +1929,27 @@ function RemoteCloudTelegramModal(props: {
           </div>
         </div>
 
-        {/* 2. TELEGRAM DM + DORM GROUP SUPPORT */}
-        <div
-          style={{
-            background: 'var(--bg-card-inset)',
-            border: '1px solid var(--border-soft)',
-            borderRadius: 16,
-            padding: 16,
-          }}
-        >
-          <div className="card-label" style={{ color: 'var(--mint)', marginBottom: 6 }}>
-            Telegram Bot — DM & Dorm Groups{' '}
-            {info?.telegram.botUsername ? `(@${info.telegram.botUsername})` : ''}
+        {/* SECTION 2: TELEGRAM DM + GROUPS */}
+        <div>
+          <div style={{ fontWeight: 600, fontSize: '0.94rem', marginBottom: 4 }}>
+            Telegram Bot {info?.telegram.botUsername ? `(@${info.telegram.botUsername})` : ''}
+          </div>
+          <div style={{ fontSize: '0.8rem', color: 'var(--label-secondary)', marginBottom: 14 }}>
+            Works in your personal DM and any Dorm Group. Click <strong>Add to Group</strong> below
+            or send <code>/status</code> in any group where your bot is a member.
           </div>
 
-          {info?.telegram.botUsername ? (
+          {info?.telegram.botUsername && (
             <>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-sub)', marginBottom: 12 }}>
-                Works in both your personal DMs and any Dorm Group! Click{' '}
-                <strong>+ Add to Telegram Group</strong> below (or simply type{' '}
-                <code>/status</code> inside any group where your bot is already a member) — it
-                pairs the group automatically and posts interactive 1-tap roommate buttons!
-              </div>
-
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
                 {info.telegram.groupDeepLink && (
                   <a
                     href={info.telegram.groupDeepLink}
                     target="_blank"
                     rel="noreferrer"
-                    className="btn btn-sm btn-solid-mint"
+                    className="ctrl-btn primary"
                   >
-                    + Add @{info.telegram.botUsername} to Telegram Group
+                    + Add to Telegram Group
                   </a>
                 )}
                 {info.telegram.deepLink && (
@@ -2134,48 +1957,43 @@ function RemoteCloudTelegramModal(props: {
                     href={info.telegram.deepLink}
                     target="_blank"
                     rel="noreferrer"
-                    className="btn btn-sm"
+                    className="ctrl-btn"
                   >
                     Open DM
                   </a>
                 )}
                 <button
                   type="button"
-                  className="btn btn-sm btn-mint"
+                  className="ctrl-btn"
                   onClick={async () => {
                     const r = await api.testNotifications();
                     props.onToast(
                       r.delivered.length > 0
-                        ? `Test sent via ${r.delivered.join(', ')}`
+                        ? `Sent via ${r.delivered.join(', ')}`
                         : 'No chats delivered',
                       r.delivered.length === 0
                     );
                   }}
                 >
-                  Send Test Alert to DM & Groups
+                  Send Test Alert
                 </button>
               </div>
 
-              {/* Active Paired Chats List */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
+              <div className="clean-kv-list" style={{ marginBottom: 16 }}>
                 {info.telegram.chatId && (
-                  <div className="telem-row" style={{ background: 'var(--bg-card)' }}>
-                    <span>● Owner Personal DM</span>
-                    <span style={{ color: 'var(--mint)' }}>Chat {info.telegram.chatId}</span>
+                  <div className="clean-kv-row">
+                    <span>Personal DM</span>
+                    <span>Chat {info.telegram.chatId}</span>
                   </div>
                 )}
                 {info.telegram.groupChats.map((g) => (
-                  <div
-                    key={g.id}
-                    className="telem-row"
-                    style={{ background: 'var(--bg-card)' }}
-                  >
-                    <span>● Group: {g.title}</span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ color: 'var(--mint)' }}>{g.id}</span>
+                  <div key={g.id} className="clean-kv-row">
+                    <span>Group · {g.title}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                      <span style={{ color: 'var(--label-tertiary)' }}>{g.id}</span>
                       <button
-                        className="btn btn-sm btn-coral"
-                        style={{ padding: '2px 8px', fontSize: '0.7rem' }}
+                        className="ctrl-btn ghost ghost-danger"
+                        style={{ padding: '2px 8px', fontSize: '0.73rem' }}
                         onClick={async () => {
                           const s = await api.removeTelegramGroup(g.id);
                           props.onUpdated(s);
@@ -2184,18 +2002,12 @@ function RemoteCloudTelegramModal(props: {
                       >
                         Unlink
                       </button>
-                    </div>
+                    </span>
                   </div>
                 ))}
-                {info.telegram.groupChats.length === 0 && (
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-                    No group linked yet — send <code>/status</code> in your group or click &ldquo;+
-                    Add to Telegram Group&rdquo; above!
-                  </div>
-                )}
               </div>
             </>
-          ) : null}
+          )}
 
           <form
             style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}
@@ -2209,7 +2021,7 @@ function RemoteCloudTelegramModal(props: {
                 const s = await api.getState();
                 props.onUpdated(s);
                 await refresh();
-                props.onToast(`Configured @${res.botUsername} for DMs & Groups!`);
+                props.onToast(`Connected @${res.botUsername}`);
               } catch (err: any) {
                 props.onToast(err.message || 'Bot setup failed', true);
               } finally {
@@ -2219,22 +2031,22 @@ function RemoteCloudTelegramModal(props: {
           >
             <input
               type="password"
-              className="field-input"
+              className="apple-input"
               style={{ flex: 1, minWidth: 220 }}
               value={botToken}
               onChange={(e) => setBotToken(e.target.value)}
               placeholder={
                 info?.telegram.botUsername
-                  ? 'Replace @BotFather token (optional)...'
-                  : 'Paste Telegram Bot Token from @BotFather...'
+                  ? 'Replace @BotFather token (optional)…'
+                  : 'Paste Bot Token from @BotFather…'
               }
             />
             <button
               type="submit"
-              className="btn btn-mint"
+              className="ctrl-btn"
               disabled={botBusy || !botToken.trim()}
             >
-              {botBusy ? 'Configuring...' : 'Configure Bot'}
+              {botBusy ? 'Connecting…' : 'Connect'}
             </button>
           </form>
         </div>
