@@ -74,6 +74,150 @@ function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+function hydrateSlimSnapshot(raw: any): DashboardSnapshot {
+  if (raw.snapshot) return raw.snapshot as DashboardSnapshot;
+  const cap = Number(raw.cap || 190);
+  const lim = Number(raw.lim || 200);
+  const capSec = cap * 3600;
+  const limSec = lim * 3600;
+  const updatedAt = String(raw.t || new Date().toISOString());
+
+  const accounts = (raw.a || []).map((x: any) => {
+    const eff = Number(x.ss || 0) + Number(x.ifs || 0);
+    const remCap = Math.max(0, capSec - eff);
+    const remLim = Math.max(0, limSec - eff);
+    return {
+      id: Number(x.id),
+      username: String(x.u),
+      passwordMasked: '••••••••',
+      fullName: x.fn || null,
+      studentId: x.sid || null,
+      accountGroup: 'Students',
+      portalStatus: 'active',
+      eligible: Boolean(x.el),
+      priority: Number(x.pr || 1),
+      settledSeconds: Number(x.ss || 0),
+      inFlightSeconds: Number(x.ifs || 0),
+      effectiveUsedSeconds: eff,
+      effectiveUsedHours: Number((eff / 3600).toFixed(3)),
+      remainingToThresholdSeconds: remCap,
+      remainingToThresholdHours: Number((remCap / 3600).toFixed(2)),
+      remainingToLimitSeconds: remLim,
+      remainingToLimitHours: Number((remLim / 3600).toFixed(2)),
+      extraSeconds: Number(x.ex || 0),
+      estimatedBillTaka: Number(x.tk || 0),
+      activeSessionCount: x.act ? 1 : 0,
+      openSessions: [],
+      historicalHoursPerDay: 20,
+      cycleStartLabel: raw.cyc || null,
+      status: x.st || 'Available',
+      subBadges: x.pin ? ['Pinned'] : [],
+      isActiveOnRouter: Boolean(x.act),
+      isPinned: Boolean(x.pin),
+      lastSyncedAt: updatedAt,
+      lastSyncError: null,
+      cooldownUntil: null,
+    };
+  });
+
+  const active = accounts.find((a: any) => a.isActiveOnRouter);
+  return {
+    serverTime: updatedAt,
+    mode: raw.m || 'live',
+    automationState: raw.st || 'Active',
+    networkHealth: 'online',
+    isQuotaParked: false,
+    pausedIndefinitely: raw.st === 'Paused',
+    pausedUntil: null,
+    pauseReason: null,
+    pinnedUsername: active?.isPinned ? active.username : null,
+    externalHoldUntil: null,
+    externalHoldUsername: null,
+    currentOperation: null,
+    lastPortalSyncAt: updatedAt,
+    lastRouterSyncAt: updatedAt,
+    nextScheduledCheckAt: null,
+    router: {
+      reachable: Boolean(raw.r?.ok),
+      wanType: 'pppoe',
+      pppoeUsername: raw.r?.user || null,
+      connectState: raw.r?.cs || 'connected',
+      statusCode: raw.r?.code || '0306',
+      statusMessage: 'Cached via encrypted Cloud Beacon',
+      wanConnectTimeSeconds: Number(raw.r?.up || 0),
+      wanIp: raw.r?.ip || null,
+      wanMac: null,
+      routerName: raw.r?.name || 'CDINA',
+      onlineDevices: raw.r?.dev ?? null,
+      firmwareVersion: null,
+      checkedAt: updatedAt,
+    },
+    accounts,
+    unmanagedActiveUsername: null,
+    projection: {
+      activeUsername: active?.username || null,
+      burnRateHoursPerHour: 1,
+      historicalHoursPerDay: 20,
+      switchThresholdHours: cap,
+      monthlyLimitHours: lim,
+      continuousSecondsToThreshold: active ? active.remainingToThresholdSeconds : null,
+      continuousThresholdEta: null,
+      historicalSecondsToThreshold: active ? active.remainingToThresholdSeconds : null,
+      historicalThresholdEta: null,
+      continuousSecondsToHardLimit: active ? active.remainingToLimitSeconds : null,
+      hardLimitEta: null,
+      nextCycleResetAt: updatedAt,
+      secondsUntilCycleReset: 2 * 86400,
+      safeThroughCycleReset: true,
+    },
+    alerts: [],
+    settings: {
+      mode: raw.m || 'live',
+      routerUrl: 'http://192.168.0.1',
+      hasRouterPassword: true,
+      routerPasswordMasked: '••••••••',
+      portalUrl: 'http://10.220.20.12',
+      monthlyLimitHours: lim,
+      safetyBufferHours: lim - cap,
+      stopAtHours: cap,
+      hardStopAtThreshold: true,
+      nearLimitWarningHours: 15,
+      checkIntervalSeconds: 300,
+      heartbeatIntervalSeconds: 30,
+      rotationStrategy: 'most_remaining',
+      billingCycleResetDay: Number(raw.rst || 25),
+      externalChangeGraceMinutes: 30,
+      autoTunnelEnabled: true,
+      cloudPagesUrl: '',
+      cloudSyncTopic: '',
+      remoteAuthEnabled: true,
+      remoteAccessKeyMasked: '••••••••',
+      ntfyEnabled: false,
+      ntfyServer: 'https://ntfy.sh',
+      ntfyTopic: '',
+      telegramEnabled: true,
+      hasTelegramBotToken: true,
+      telegramBotUsername: 'wifi515bot',
+      telegramChatId: '',
+      telegramGroupChats: [],
+      telegramPaired: true,
+      webhookEnabled: false,
+      webhookUrl: '',
+    },
+    tunnel: {
+      status: 'stopped',
+      publicUrl: raw.u || null,
+      provider: 'cloudflared',
+      startedAt: null,
+      error: null,
+      binaryInstalled: true,
+    },
+    lanUrls: [],
+    simulation: null,
+    logs: [],
+  };
+}
+
 /**
  * Resolves the latest encrypted tunnel URL & cached snapshot published by the dorm daemon
  * so a permanent free GitHub Pages URL works across PC reboots AND shows offline cached stats!
@@ -125,14 +269,13 @@ export async function resolveCloudBeacon(): Promise<{
           cryptoKey,
           ct
         );
-        const payload = JSON.parse(new TextDecoder().decode(decryptedBuf)) as {
-          tunnelUrl: string | null;
-          updatedAt: string;
-          snapshot: DashboardSnapshot;
-        };
+        const rawPayload = JSON.parse(new TextDecoder().decode(decryptedBuf)) as any;
+        const tunnelUrl: string | null = rawPayload.u ?? rawPayload.tunnelUrl ?? null;
+        const updatedAt: string = rawPayload.t ?? rawPayload.updatedAt ?? new Date().toISOString();
+        const snapshot: DashboardSnapshot = hydrateSlimSnapshot(rawPayload);
 
         // Probe reachable live API endpoint (Cloudflare HTTPS tunnel first, then localhost fallback)
-        const candidates = [payload.tunnelUrl, 'http://localhost:3456'].filter(
+        const candidates = [tunnelUrl, 'http://localhost:3456'].filter(
           (u): u is string => Boolean(u)
         );
         let workingBase = '';
@@ -149,7 +292,7 @@ export async function resolveCloudBeacon(): Promise<{
           } catch {}
         }
         setApiBase(workingBase);
-        return payload;
+        return { tunnelUrl, updatedAt, snapshot };
       } catch {
         // Try older message if any
       }
