@@ -4,6 +4,14 @@ const TOKEN_STORAGE_KEY = 'guardian_session_token';
 const ACCESS_KEY_STORAGE = 'guardian_raw_access_key';
 const SYNC_TOPIC_STORAGE = 'guardian_cloud_sync_topic';
 const API_BASE_STORAGE = 'guardian_dynamic_api_base';
+const DEFAULT_PUBLIC_SYNC_TOPIC = 'iut-guard-sync-b05b5776967787bd';
+
+export function getEffectiveSyncTopic(): string {
+  const stored = localStorage.getItem(SYNC_TOPIC_STORAGE);
+  if (stored) return stored;
+  if (isStaticCloudHost()) return DEFAULT_PUBLIC_SYNC_TOPIC;
+  return '';
+}
 
 export function getStoredToken(): string {
   return localStorage.getItem(TOKEN_STORAGE_KEY) || '';
@@ -80,7 +88,7 @@ export function absorbUrlPairingParams(): {
 
   return {
     accessKey: foundKey || localStorage.getItem(ACCESS_KEY_STORAGE),
-    syncTopic: foundSync || localStorage.getItem(SYNC_TOPIC_STORAGE),
+    syncTopic: foundSync || getEffectiveSyncTopic() || null,
   };
 }
 
@@ -277,7 +285,7 @@ export async function resolveCloudBeacon(): Promise<{
   updatedAt: string;
   snapshot: DashboardSnapshot;
 } | null> {
-  const syncTopic = localStorage.getItem(SYNC_TOPIC_STORAGE);
+  const syncTopic = getEffectiveSyncTopic();
   const accessKey = localStorage.getItem(ACCESS_KEY_STORAGE);
   const storedBase = getApiBase();
   if (!syncTopic || !accessKey || !window.crypto?.subtle) return null;
@@ -409,8 +417,13 @@ export async function connectAndSyncManualTunnel(rawInput: string): Promise<Dash
   // Also ask the host daemon to refresh its own remote info / beacon state in the background
   void api.getRemoteInfo().catch(() => {});
 
-  // Publish encrypted beacon directly so all other devices on GitHub Pages auto-discover this tunnel
-  const syncTopic = localStorage.getItem(SYNC_TOPIC_STORAGE) || snapshot.settings.cloudSyncTopic;
+  // Publish encrypted beacon directly using a CORS-simple POST (no custom headers = zero preflight)
+  // so all other devices opening GitHub Pages auto-discover this tunnel immediately.
+  const syncTopic =
+    snapshot.settings.cloudSyncTopic || getEffectiveSyncTopic() || DEFAULT_PUBLIC_SYNC_TOPIC;
+  if (syncTopic) {
+    localStorage.setItem(SYNC_TOPIC_STORAGE, syncTopic);
+  }
   if (syncTopic && window.crypto?.subtle) {
     try {
       const slim = {
@@ -481,7 +494,6 @@ export async function connectAndSyncManualTunnel(rawInput: string): Promise<Dash
         method: 'POST',
         headers: {
           'Content-Type': 'text/plain; charset=utf-8',
-          Priority: '1',
         },
         body: envelope,
       });

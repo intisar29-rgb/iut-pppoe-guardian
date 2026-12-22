@@ -150,7 +150,14 @@ export class GuardianEngine extends EventEmitter {
 
     this.notifier.attachCommandHandlers({
       getStatusSummary: () => this.formatTextStatusSummary(),
-      getRemoteDashboardLink: () => this.buildRemotePairUrl(),
+      getRemoteDashboardLink: () => {
+        this.publishCloudBeacon(true);
+        const cloudUrl = this.buildRemotePairUrl();
+        const directUrl = this.buildDirectTunnelPairUrl();
+        return cloudUrl !== directUrl && directUrl.includes('trycloudflare.com')
+          ? `Cloud Dashboard:\n${cloudUrl}\n\nDirect Tunnel:\n${directUrl}`
+          : cloudUrl;
+      },
       getAccountUsernames: () => this.db.listAccounts().map((a) => a.username),
       triggerSync: async () => {
         await this.manualSyncAll();

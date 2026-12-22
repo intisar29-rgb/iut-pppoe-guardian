@@ -241,13 +241,32 @@ export function App() {
       <div className="sheet-backdrop" style={{ background: '#000' }}>
         <form
           className="surface-card"
-          style={{ width: '100%', maxWidth: 400 }}
+          style={{ width: '100%', maxWidth: 420 }}
           onSubmit={async (e) => {
             e.preventDefault();
             setLoginError(null);
+            const rawVal = loginKey.trim();
+            if (!rawVal) return;
             try {
+              // Allow pasting a full https://*.trycloudflare.com/?key=... link OR just the Access Key!
+              if (/trycloudflare\.com|^https?:\/\//i.test(rawVal)) {
+                const live = await connectAndSyncManualTunnel(rawVal);
+                setSnapshot(live);
+                setIsCachedCloudOffline(false);
+                setReceivedAtMs(Date.now());
+                setNeedsLogin(false);
+                return;
+              }
               if (isStaticCloudHost()) {
-                localStorage.setItem('guardian_raw_access_key', loginKey.trim());
+                localStorage.setItem('guardian_raw_access_key', rawVal);
+                if (manualTunnelInput.trim()) {
+                  const live = await connectAndSyncManualTunnel(manualTunnelInput.trim());
+                  setSnapshot(live);
+                  setIsCachedCloudOffline(false);
+                  setReceivedAtMs(Date.now());
+                  setNeedsLogin(false);
+                  return;
+                }
                 const b = await resolveCloudBeacon();
                 if (b && !getApiBase()) {
                   setSnapshot(b.snapshot);
@@ -257,9 +276,10 @@ export function App() {
                   return;
                 }
               }
-              await api.loginWithKey(loginKey.trim());
+              await api.loginWithKey(rawVal);
               const st = await api.getState();
               setSnapshot(st);
+              setIsCachedCloudOffline(false);
               setReceivedAtMs(Date.now());
               setNeedsLogin(false);
             } catch (err: any) {
@@ -273,12 +293,12 @@ export function App() {
             </div>
             <div style={{ fontSize: '0.8rem', color: 'var(--label-secondary)', marginTop: 4 }}>
               {isStaticCloudHost()
-                ? 'Scan the QR code from your dorm console once to pair this device, or enter your Access Key.'
+                ? 'Enter your Access Key (or paste your Cloudflare tunnel link) to unlock on this device.'
                 : 'Enter your Remote Access Key to unlock.'}
             </div>
           </div>
-          <div className="apple-field" style={{ marginBottom: 16 }}>
-            <label>Access Key</label>
+          <div className="apple-field" style={{ marginBottom: 12 }}>
+            <label>{isStaticCloudHost() ? 'Access Key or Tunnel Link' : 'Access Key'}</label>
             <input
               type="password"
               className="apple-input"
@@ -288,6 +308,18 @@ export function App() {
               autoFocus
             />
           </div>
+          {isStaticCloudHost() && (
+            <div className="apple-field" style={{ marginBottom: 16 }}>
+              <label>Cloudflare Link (optional — syncs all devices)</label>
+              <input
+                type="text"
+                className="apple-input"
+                value={manualTunnelInput}
+                onChange={(e) => setManualTunnelInput(e.target.value)}
+                placeholder="https://xxxx.trycloudflare.com"
+              />
+            </div>
+          )}
           {loginError && (
             <div style={{ color: 'var(--red)', fontSize: '0.78rem', marginBottom: 12 }}>
               {loginError}
