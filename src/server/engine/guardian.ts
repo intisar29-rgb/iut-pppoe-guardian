@@ -78,6 +78,7 @@ export class GuardianEngine extends EventEmitter {
   private lastFullCheckAtMs = 0;
   private lastHeartbeatAtMs = 0;
   private lastOfflineProbeAtMs = 0;
+  private lastBeaconHeartbeatAtMs = 0;
   private tickTimer: NodeJS.Timeout | null = null;
   private started = false;
 
@@ -217,10 +218,17 @@ export class GuardianEngine extends EventEmitter {
       ? this.db.vault.decrypt(settings.remoteAccessKeyEnc)
       : '';
     if (!settings.cloudSyncTopic || !accessKey) return;
+    const tunnelState = this.tunnel.getState();
+    // Avoid publishing a `u: null` beacon during initial boot while cloudflared is still starting,
+    // so a restarting host never masks a live tunnel URL before onNewPublicUrl fires.
+    if (!tunnelState.publicUrl && settings.autoTunnelEnabled && tunnelState.status === 'starting') {
+      return;
+    }
+    this.lastBeaconHeartbeatAtMs = Date.now();
     this.cloudBeacon.schedulePublish({
       syncTopic: settings.cloudSyncTopic,
       accessKey,
-      tunnelUrl: this.tunnel.getState().publicUrl,
+      tunnelUrl: tunnelState.publicUrl,
       getSnapshot: () => this.getDashboardSnapshot(),
       forceImmediate,
     });
@@ -427,6 +435,12 @@ export class GuardianEngine extends EventEmitter {
       this.broadcastState();
       void this.enqueueAutoSyncAndEvaluate('Post-pause evaluation');
       return;
+    }
+
+    if (this.port > 0 && this.tunnel.getState().publicUrl) {
+      if (realNowMs - this.lastBeaconHeartbeatAtMs >= 180000) {
+        this.publishCloudBeacon(false);
+      }
     }
 
     if (this.coordinator.isBusy) return;

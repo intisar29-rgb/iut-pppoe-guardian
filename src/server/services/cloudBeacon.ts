@@ -46,6 +46,11 @@ export class CloudBeaconService {
   private lastPublishedAtMs = 0;
   private lastPublishedTunnelUrl: string | null = null;
   private pendingTimer: NodeJS.Timeout | null = null;
+  private retryTimer: NodeJS.Timeout | null = null;
+
+  getLastPublishedAtMs(): number {
+    return this.lastPublishedAtMs;
+  }
 
   encryptSlimBeacon(payload: SlimCloudBeacon, accessKey: string): string {
     const key = crypto
@@ -93,11 +98,25 @@ export class CloudBeaconService {
       clearTimeout(this.pendingTimer);
       this.pendingTimer = null;
     }
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+
+    const attemptPublish = async (attempt: number) => {
+      const ok = await this.publishNow(syncTopic, accessKey, tunnelUrl, getSnapshot());
+      if (!ok && attempt < 3) {
+        this.retryTimer = setTimeout(() => {
+          this.retryTimer = null;
+          void attemptPublish(attempt + 1);
+        }, 15000);
+      }
+    };
 
     const delay = forceImmediate || tunnelChanged ? 150 : 1200;
     this.pendingTimer = setTimeout(() => {
       this.pendingTimer = null;
-      void this.publishNow(syncTopic, accessKey, tunnelUrl, getSnapshot());
+      void attemptPublish(1);
     }, delay);
   }
 
@@ -175,6 +194,10 @@ export class CloudBeaconService {
     if (this.pendingTimer) {
       clearTimeout(this.pendingTimer);
       this.pendingTimer = null;
+    }
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
     }
   }
 }

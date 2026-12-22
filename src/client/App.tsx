@@ -8,6 +8,7 @@ import {
 import {
   absorbUrlPairingParams,
   api,
+  connectAndSyncManualTunnel,
   getApiBase,
   getStoredToken,
   isStaticCloudHost,
@@ -70,6 +71,8 @@ export function App() {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   const [isCachedCloudOffline, setIsCachedCloudOffline] = useState(false);
   const [cachedTimestamp, setCachedTimestamp] = useState<string | null>(null);
+  const [manualTunnelInput, setManualTunnelInput] = useState('');
+  const [linkingTunnel, setLinkingTunnel] = useState(false);
   const [receivedAtMs, setReceivedAtMs] = useState(Date.now());
   const [tickMs, setTickMs] = useState(Date.now());
 
@@ -168,8 +171,19 @@ export function App() {
 
     es.onerror = () => {
       if (isStaticCloudHost()) {
-        void resolveCloudBeacon().then((b) => {
-          if (b?.snapshot && !b.tunnelUrl) {
+        void resolveCloudBeacon().then(async (b) => {
+          if (b && getApiBase()) {
+            try {
+              const savedKey = localStorage.getItem('guardian_raw_access_key');
+              if (savedKey) await api.loginWithKey(savedKey);
+              const live = await api.getState();
+              setSnapshot(live);
+              setIsCachedCloudOffline(false);
+              setReceivedAtMs(Date.now());
+              return;
+            } catch {}
+          }
+          if (b?.snapshot && !getApiBase()) {
             setSnapshot(b.snapshot);
             setIsCachedCloudOffline(true);
             setCachedTimestamp(b.updatedAt);
@@ -179,6 +193,25 @@ export function App() {
     };
 
     return () => es.close();
+  }, [authReady, needsLogin, isCachedCloudOffline]);
+
+  useEffect(() => {
+    if (!authReady || needsLogin || !isCachedCloudOffline || !isStaticCloudHost()) return;
+    const pollId = setInterval(() => {
+      void resolveCloudBeacon().then(async (b) => {
+        if (b && getApiBase()) {
+          try {
+            const savedKey = localStorage.getItem('guardian_raw_access_key');
+            if (savedKey) await api.loginWithKey(savedKey);
+            const live = await api.getState();
+            setSnapshot(live);
+            setIsCachedCloudOffline(false);
+            setReceivedAtMs(Date.now());
+          } catch {}
+        }
+      });
+    }, 20000);
+    return () => clearInterval(pollId);
   }, [authReady, needsLogin, isCachedCloudOffline]);
 
   const runAction = async (key: string, fn: () => Promise<DashboardSnapshot>) => {
@@ -508,18 +541,71 @@ export function App() {
         {isCachedCloudOffline && (
           <div className="notice-bar">
             <div>
-              <strong>Cloud Snapshot</strong> — Dorm host is offline. Showing last encrypted sync
-              from {cachedTimestamp ? new Date(cachedTimestamp).toLocaleTimeString() : 'earlier'}.
+              <strong>Cloud Snapshot</strong> — Dorm host tunnel not detected yet. Last sync{' '}
+              {cachedTimestamp ? new Date(cachedTimestamp).toLocaleTimeString() : 'earlier'}.
             </div>
-            <button
-              className="ctrl-btn"
-              onClick={async () => {
-                await resolveCloudBeacon();
-                window.location.reload();
+            <form
+              style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!manualTunnelInput.trim()) return;
+                setLinkingTunnel(true);
+                try {
+                  const live = await connectAndSyncManualTunnel(manualTunnelInput);
+                  setSnapshot(live);
+                  setIsCachedCloudOffline(false);
+                  setReceivedAtMs(Date.now());
+                  setManualTunnelInput('');
+                  showToast('Connected live & synced GitHub link for all devices');
+                } catch (err: any) {
+                  showToast(err.message || 'Could not connect to tunnel link', true);
+                } finally {
+                  setLinkingTunnel(false);
+                }
               }}
             >
-              Reconnect
-            </button>
+              <input
+                type="text"
+                className="apple-input"
+                style={{ width: 250, padding: '5px 11px', fontSize: '0.77rem' }}
+                placeholder="Paste *.trycloudflare.com link…"
+                value={manualTunnelInput}
+                onChange={(e) => setManualTunnelInput(e.target.value)}
+              />
+              <button
+                type="submit"
+                className="ctrl-btn primary"
+                disabled={linkingTunnel || !manualTunnelInput.trim()}
+              >
+                {linkingTunnel ? 'Linking…' : 'Link Live'}
+              </button>
+              <button
+                type="button"
+                className="ctrl-btn"
+                disabled={linkingTunnel}
+                onClick={async () => {
+                  setLinkingTunnel(true);
+                  try {
+                    const b = await resolveCloudBeacon();
+                    if (b && getApiBase()) {
+                      const savedKey = localStorage.getItem('guardian_raw_access_key');
+                      if (savedKey) await api.loginWithKey(savedKey);
+                      const live = await api.getState();
+                      setSnapshot(live);
+                      setIsCachedCloudOffline(false);
+                      setReceivedAtMs(Date.now());
+                      showToast('Reconnected to dorm host');
+                    } else {
+                      showToast('No active tunnel beacon found yet — paste the Cloudflare link once', true);
+                    }
+                  } finally {
+                    setLinkingTunnel(false);
+                  }
+                }}
+              >
+                Reconnect
+              </button>
+            </form>
           </div>
         )}
 

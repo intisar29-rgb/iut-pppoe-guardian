@@ -276,7 +276,10 @@ export function createGuardianHttpServer(opts: {
             : '';
           const snap = engine.getDashboardSnapshot();
           const isPublicReady = Boolean(snap.tunnel.publicUrl);
-          if (!engine.cloudBeacon.hasPublishedCurrentTunnel(snap.tunnel.publicUrl)) {
+          if (
+            !engine.cloudBeacon.hasPublishedCurrentTunnel(snap.tunnel.publicUrl) ||
+            (isPublicReady && Date.now() - engine.cloudBeacon.getLastPublishedAtMs() > 30000)
+          ) {
             engine.publishCloudBeacon(true);
           }
           const pairUrl = engine.buildRemotePairUrl();

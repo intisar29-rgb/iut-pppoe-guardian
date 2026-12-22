@@ -20,8 +20,25 @@ namespace IutPppoeGuardian
         private const string RunRegistryKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunRegistryValueName = "IUT_PPPoE_Guardian";
 
-        private const string ProjectDir = @"C:\Users\intis\.gemini\antigravity\scratch\iut-pppoe-guardian";
+        private const string DevProjectDir = @"C:\Users\intis\.gemini\antigravity\scratch\iut-pppoe-guardian";
         private const string PreferredNodePath = @"C:\Program Files\nodejs\node.exe";
+        // Portable mode: if dist\server.mjs sits next to the EXE, run from there (roommate handoff package)
+        private static readonly string ProjectDir = ResolveProjectDir();
+
+        private static string ResolveProjectDir()
+        {
+            try
+            {
+                string exeDir = Path.GetDirectoryName(Application.ExecutablePath);
+                if (!string.IsNullOrEmpty(exeDir) &&
+                    File.Exists(Path.Combine(exeDir, "dist", "server.mjs")))
+                {
+                    return exeDir;
+                }
+            }
+            catch { }
+            return DevProjectDir;
+        }
 
         [STAThread]
         private static void Main(string[] args)
@@ -97,6 +114,11 @@ namespace IutPppoeGuardian
 
         internal static string ResolveNodeExe()
         {
+            string bundled = Path.Combine(ProjectDir, "runtime", "node.exe");
+            if (File.Exists(bundled))
+            {
+                return bundled;
+            }
             if (File.Exists(PreferredNodePath))
             {
                 return PreferredNodePath;

@@ -35,23 +35,41 @@ export function absorbUrlPairingParams(): {
 } {
   let foundKey: string | null = null;
   let foundSync: string | null = null;
+  let foundTunnel: string | null = null;
 
   const qParams = new URLSearchParams(window.location.search);
   if (qParams.get('key')) foundKey = qParams.get('key');
   if (qParams.get('sync')) foundSync = qParams.get('sync');
+  if (qParams.get('tunnel')) foundTunnel = qParams.get('tunnel');
 
   if (window.location.hash.length > 1) {
     const hParams = new URLSearchParams(window.location.hash.slice(1));
     if (hParams.get('key')) foundKey = hParams.get('key');
     if (hParams.get('sync')) foundSync = hParams.get('sync');
+    if (hParams.get('tunnel')) foundTunnel = hParams.get('tunnel');
+  }
+
+  if (foundTunnel) {
+    const norm = normalizeTunnelInput(foundTunnel);
+    if (norm) {
+      setApiBase(norm.origin);
+      if (norm.extractedKey && !foundKey) foundKey = norm.extractedKey;
+    }
   }
 
   if (foundKey) localStorage.setItem(ACCESS_KEY_STORAGE, foundKey);
   if (foundSync) localStorage.setItem(SYNC_TOPIC_STORAGE, foundSync);
 
-  if (qParams.has('key') || qParams.has('sync') || window.location.hash.includes('key=')) {
+  if (
+    qParams.has('key') ||
+    qParams.has('sync') ||
+    qParams.has('tunnel') ||
+    window.location.hash.includes('key=') ||
+    window.location.hash.includes('tunnel=')
+  ) {
     qParams.delete('key');
     qParams.delete('sync');
+    qParams.delete('tunnel');
     const cleanQ = qParams.toString();
     window.history.replaceState(
       {},
@@ -72,6 +90,38 @@ function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(buf);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+export function normalizeTunnelInput(raw: string): {
+  origin: string;
+  extractedKey: string | null;
+} | null {
+  let trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^https?:\/\//i.test(trimmed)) {
+    trimmed = `https://${trimmed}`;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    let extractedKey = parsed.searchParams.get('key');
+    if (!extractedKey && parsed.hash.length > 1) {
+      const hp = new URLSearchParams(parsed.hash.slice(1));
+      extractedKey = hp.get('key');
+    }
+    return {
+      origin: parsed.origin.replace(/\/+$/, ''),
+      extractedKey,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function hydrateSlimSnapshot(raw: any): DashboardSnapshot {
@@ -229,6 +279,7 @@ export async function resolveCloudBeacon(): Promise<{
 } | null> {
   const syncTopic = localStorage.getItem(SYNC_TOPIC_STORAGE);
   const accessKey = localStorage.getItem(ACCESS_KEY_STORAGE);
+  const storedBase = getApiBase();
   if (!syncTopic || !accessKey || !window.crypto?.subtle) return null;
 
   try {
@@ -239,9 +290,7 @@ export async function resolveCloudBeacon(): Promise<{
     if (!res.ok) return null;
     const text = await res.text();
     const lines = text.trim().split(/\r?\n/).filter(Boolean);
-    if (lines.length === 0) return null;
 
-    // Walk newest to oldest to find the latest valid encrypted beacon envelope
     const enc = new TextEncoder();
     const keyHash = await window.crypto.subtle.digest(
       'SHA-256',
@@ -255,7 +304,14 @@ export async function resolveCloudBeacon(): Promise<{
       ['decrypt']
     );
 
-    for (let i = lines.length - 1; i >= 0; i--) {
+    let newestSnapshot: DashboardSnapshot | null = null;
+    let newestUpdatedAt = new Date().toISOString();
+    const tunnelCandidates: string[] = [];
+    let decryptedCount = 0;
+
+    // Walk newest to oldest across recent beacons so a transient `u: null` startup beacon
+    // or stale link never hides an active Cloudflare tunnel!
+    for (let i = lines.length - 1; i >= 0 && decryptedCount < 25; i--) {
       try {
         const outer = JSON.parse(lines[i]) as { event?: string; message?: string };
         if (outer.event !== 'message' || !outer.message) continue;
@@ -270,37 +326,169 @@ export async function resolveCloudBeacon(): Promise<{
           ct
         );
         const rawPayload = JSON.parse(new TextDecoder().decode(decryptedBuf)) as any;
-        const tunnelUrl: string | null = rawPayload.u ?? rawPayload.tunnelUrl ?? null;
-        const updatedAt: string = rawPayload.t ?? rawPayload.updatedAt ?? new Date().toISOString();
-        const snapshot: DashboardSnapshot = hydrateSlimSnapshot(rawPayload);
+        decryptedCount++;
 
-        // Probe reachable live API endpoint (Cloudflare HTTPS tunnel first, then localhost fallback)
-        const candidates = [tunnelUrl, 'http://localhost:3456'].filter(
-          (u): u is string => Boolean(u)
-        );
-        let workingBase = '';
-        for (const cand of candidates) {
-          try {
-            const clean = cand.replace(/\/+$/, '');
-            const probe = await fetch(`${clean}/api/auth/status`, {
-              signal: AbortSignal.timeout(3500),
-            });
-            if (probe.ok) {
-              workingBase = clean;
-              break;
-            }
-          } catch {}
+        if (!newestSnapshot) {
+          newestUpdatedAt = rawPayload.t ?? rawPayload.updatedAt ?? new Date().toISOString();
+          newestSnapshot = hydrateSlimSnapshot(rawPayload);
         }
-        setApiBase(workingBase);
-        return { tunnelUrl, updatedAt, snapshot };
+
+        const candUrl: string | null = rawPayload.u ?? rawPayload.tunnelUrl ?? null;
+        if (candUrl) {
+          const clean = candUrl.replace(/\/+$/, '');
+          if (clean && !tunnelCandidates.includes(clean) && tunnelCandidates.length < 6) {
+            tunnelCandidates.push(clean);
+          }
+        }
       } catch {
-        // Try older message if any
+        // Skip unrelated or older undecryptable messages
       }
     }
-    return null;
+
+    if (storedBase && !tunnelCandidates.includes(storedBase)) {
+      tunnelCandidates.push(storedBase);
+    }
+    if (!tunnelCandidates.includes('http://localhost:3456')) {
+      tunnelCandidates.push('http://localhost:3456');
+    }
+
+    let workingBase = '';
+    for (const clean of tunnelCandidates) {
+      try {
+        const probe = await fetch(`${clean}/api/auth/status`, {
+          signal: AbortSignal.timeout(3500),
+        });
+        if (probe.ok) {
+          workingBase = clean;
+          break;
+        }
+      } catch {}
+    }
+
+    setApiBase(workingBase);
+    if (!newestSnapshot) return null;
+    return {
+      tunnelUrl: workingBase || null,
+      updatedAt: newestUpdatedAt,
+      snapshot: newestSnapshot,
+    };
   } catch {
     return null;
   }
+}
+
+/**
+ * Connects directly to a pasted *.trycloudflare.com link AND publishes an encrypted v2 beacon
+ * to ntfy.sh so every phone/laptop opening the GitHub Pages link immediately connects too.
+ */
+export async function connectAndSyncManualTunnel(rawInput: string): Promise<DashboardSnapshot> {
+  const norm = normalizeTunnelInput(rawInput);
+  if (!norm) {
+    throw new Error('Paste a valid https://*.trycloudflare.com link.');
+  }
+
+  if (norm.extractedKey) {
+    localStorage.setItem(ACCESS_KEY_STORAGE, norm.extractedKey);
+  }
+  const accessKey = localStorage.getItem(ACCESS_KEY_STORAGE) || '';
+  if (!accessKey) {
+    throw new Error('Missing Access Key. Include ?key=... or open your paired GitHub link first.');
+  }
+
+  const probe = await fetch(`${norm.origin}/api/auth/status`, {
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => null);
+  if (!probe || !probe.ok) {
+    throw new Error('Could not reach that Cloudflare tunnel link. Check if the link is active.');
+  }
+
+  setApiBase(norm.origin);
+  await api.loginWithKey(accessKey);
+  const snapshot = await api.getState();
+
+  // Also ask the host daemon to refresh its own remote info / beacon state in the background
+  void api.getRemoteInfo().catch(() => {});
+
+  // Publish encrypted beacon directly so all other devices on GitHub Pages auto-discover this tunnel
+  const syncTopic = localStorage.getItem(SYNC_TOPIC_STORAGE) || snapshot.settings.cloudSyncTopic;
+  if (syncTopic && window.crypto?.subtle) {
+    try {
+      const slim = {
+        v: 2 as const,
+        u: norm.origin,
+        t: new Date().toISOString(),
+        m: snapshot.mode,
+        st: snapshot.automationState,
+        cap: snapshot.settings.stopAtHours,
+        lim: snapshot.settings.monthlyLimitHours,
+        rst: snapshot.settings.billingCycleResetDay,
+        cyc: snapshot.accounts[0]?.cycleStartLabel || null,
+        r: {
+          ok: snapshot.router.reachable,
+          user: snapshot.router.pppoeUsername,
+          cs: snapshot.router.connectState,
+          code: snapshot.router.statusCode,
+          up: snapshot.router.wanConnectTimeSeconds,
+          ip: snapshot.router.wanIp,
+          name: snapshot.router.routerName,
+          dev: snapshot.router.onlineDevices,
+        },
+        a: snapshot.accounts.slice(0, 12).map((acc) => ({
+          id: acc.id,
+          u: acc.username,
+          fn: acc.fullName,
+          sid: acc.studentId,
+          el: acc.eligible,
+          pr: acc.priority,
+          ss: acc.settledSeconds,
+          ifs: acc.inFlightSeconds,
+          ex: acc.extraSeconds,
+          tk: acc.estimatedBillTaka,
+          st: acc.status,
+          act: acc.isActiveOnRouter,
+          pin: acc.isPinned,
+        })),
+      };
+
+      const enc = new TextEncoder();
+      const keyHash = await window.crypto.subtle.digest(
+        'SHA-256',
+        enc.encode(`guardian-cloud-v1:${accessKey}`)
+      );
+      const cryptoKey = await window.crypto.subtle.importKey(
+        'raw',
+        keyHash,
+        { name: 'AES-GCM' },
+        false,
+        ['encrypt']
+      );
+      const ivBuf = new ArrayBuffer(12);
+      const iv = new Uint8Array(ivBuf);
+      window.crypto.getRandomValues(iv);
+      const ctBuf = await window.crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv },
+        cryptoKey,
+        enc.encode(JSON.stringify(slim))
+      );
+      const envelope = JSON.stringify({
+        alg: 'A256GCM',
+        iv: bytesToBase64(iv),
+        ct: bytesToBase64(new Uint8Array(ctBuf)),
+        ts: slim.t,
+      });
+
+      await fetch(`https://ntfy.sh/${encodeURIComponent(syncTopic)}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          Priority: '1',
+        },
+        body: envelope,
+      });
+    } catch {}
+  }
+
+  return snapshot;
 }
 
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
