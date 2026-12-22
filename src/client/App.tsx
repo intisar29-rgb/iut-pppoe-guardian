@@ -944,31 +944,45 @@ export function App() {
               margin: '12px 0 8px',
             }}
           >
-            <ConcentricRings accounts={snapshot.accounts} stopAtSeconds={stopAtSeconds} />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.76rem' }}>
-              {snapshot.accounts.slice(0, 3).map((a, idx) => {
-                const colors = ['#2dd4bf', '#14b8a6', '#5eead4'];
-                const pct = Math.min(
-                  100,
-                  Math.round((a.effectiveUsedSeconds / Math.max(1, stopAtSeconds)) * 100)
-                );
-                return (
-                  <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <span
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: '50%',
-                        background:
-                          a.effectiveUsedSeconds >= stopAtSeconds ? '#fb7185' : colors[idx % 3],
-                      }}
-                    />
-                    <span style={{ color: 'var(--text-sub)' }}>{a.username}</span>
-                    <strong>{pct}%</strong>
+            {(() => {
+              const radarAccounts = [...snapshot.accounts]
+                .sort((a, b) => {
+                  if (a.isActiveOnRouter !== b.isActiveOnRouter) return a.isActiveOnRouter ? -1 : 1;
+                  return b.effectiveUsedSeconds - a.effectiveUsedSeconds;
+                })
+                .slice(0, 4);
+              const colors = ['#2dd4bf', '#14b8a6', '#5eead4', '#38bdf8'];
+              return (
+                <>
+                  <ConcentricRings accounts={radarAccounts} stopAtSeconds={stopAtSeconds} />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.76rem' }}>
+                    {radarAccounts.map((a, idx) => {
+                      const pct = Math.min(
+                        100,
+                        Math.round((a.effectiveUsedSeconds / Math.max(1, stopAtSeconds)) * 100)
+                      );
+                      return (
+                        <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                          <span
+                            style={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: '50%',
+                              background:
+                                a.effectiveUsedSeconds >= stopAtSeconds ? '#fb7185' : colors[idx % 4],
+                            }}
+                          />
+                          <span style={{ color: a.isActiveOnRouter ? 'var(--text-main)' : 'var(--text-sub)' }}>
+                            {a.username}
+                          </span>
+                          <strong>{pct}%</strong>
+                        </div>
+                      );
+                    })}
                   </div>
-                );
-              })}
-            </div>
+                </>
+              );
+            })()}
           </div>
 
           <div className="telem-rows">
@@ -1479,26 +1493,26 @@ function ConcentricRings({
   accounts: AccountView[];
   stopAtSeconds: number;
 }) {
-  const radii = [48, 36, 24];
-  const colors = ['#2dd4bf', '#14b8a6', '#5eead4'];
+  const radii = [50, 39, 28, 17];
+  const colors = ['#2dd4bf', '#14b8a6', '#5eead4', '#38bdf8'];
   return (
     <svg width="116" height="116" viewBox="0 0 116 116">
-      {accounts.slice(0, 3).map((acc, i) => {
+      {accounts.slice(0, 4).map((acc, i) => {
         const r = radii[i];
         const c = 2 * Math.PI * r;
         const ratio = Math.min(1, acc.effectiveUsedSeconds / Math.max(1, stopAtSeconds));
-        const offset = c * (1 - ratio);
+        const offset = c * (1 - Math.max(ratio, acc.isActiveOnRouter ? 0.04 : 0));
         const stroke = acc.effectiveUsedSeconds >= stopAtSeconds ? '#fb7185' : colors[i];
         return (
           <g key={acc.id}>
-            <circle cx="58" cy="58" r={r} fill="none" stroke="#222633" strokeWidth="6.5" />
+            <circle cx="58" cy="58" r={r} fill="none" stroke="#222633" strokeWidth="5.5" />
             <circle
               cx="58"
               cy="58"
               r={r}
               fill="none"
               stroke={stroke}
-              strokeWidth="6.5"
+              strokeWidth="5.5"
               strokeLinecap="round"
               strokeDasharray={c}
               strokeDashoffset={offset}

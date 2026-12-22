@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg-canvas: #07080b;
   --bg-card: #14161e;
   --bg-card-elev: #1a1d27;
@@ -436,11 +437,31 @@ select {
 
 .stop-pin-line {
   position: absolute;
-  top: -4px;
-  bottom: -4px;
+  top: -3px;
+  height: 13px;
   width: 2px;
   background: #ffffff;
   border-radius: 2px;
+  pointer-events: none;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0e1016;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #282d3d;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3a4158;
 }
 
 .bar-legend {

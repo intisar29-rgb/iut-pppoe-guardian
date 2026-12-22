@@ -130,9 +130,25 @@ export async function resolveCloudBeacon(): Promise<{
           updatedAt: string;
           snapshot: DashboardSnapshot;
         };
-        if (payload.tunnelUrl) {
-          setApiBase(payload.tunnelUrl);
+
+        // Probe reachable live API endpoint (Cloudflare HTTPS tunnel first, then localhost fallback)
+        const candidates = [payload.tunnelUrl, 'http://localhost:3456'].filter(
+          (u): u is string => Boolean(u)
+        );
+        let workingBase = '';
+        for (const cand of candidates) {
+          try {
+            const clean = cand.replace(/\/+$/, '');
+            const probe = await fetch(`${clean}/api/auth/status`, {
+              signal: AbortSignal.timeout(3500),
+            });
+            if (probe.ok) {
+              workingBase = clean;
+              break;
+            }
+          } catch {}
         }
+        setApiBase(workingBase);
         return payload;
       } catch {
         // Try older message if any
